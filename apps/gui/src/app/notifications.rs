@@ -2,6 +2,7 @@ use std::sync::LazyLock;
 
 use super::util::*;
 use super::*;
+use gpui_kit::base::{Scrollbar, ScrollbarMode};
 
 /// 标题栏「最近的笔记」自定义图标：把原 SVG 的固定灰色改成跟随主题的
 /// `currentColor`，并把宽扁的画布裁成正方形，避免按图标尺寸显示时过小。
@@ -13,6 +14,56 @@ static RECENT_NOTES_ICON: LazyLock<Arc<[u8]>> = LazyLock::new(|| {
         .replace("width=\"355.6640625\" height=\"200\"", "");
     Arc::from(svg.into_bytes())
 });
+
+const NOTICE_PAGE_SIZE: usize = 20;
+
+/// 从错误文本中找出 Windows 错误码，例如 `(0x80070497)`。
+fn notice_error_code(text: &str) -> Option<&str> {
+    let bytes = text.as_bytes();
+    for start in 0..bytes.len().saturating_sub(9) {
+        if !bytes[start..start + 2].eq_ignore_ascii_case(b"0x") {
+            continue;
+        }
+        let digits = &bytes[start + 2..start + 10];
+        if digits.iter().all(u8::is_ascii_hexdigit) {
+            return Some(&text[start..start + 10]);
+        }
+    }
+    None
+}
+
+fn notice_error_reason(code: &str) -> String {
+    match code.to_ascii_lowercase().as_str() {
+        "0x80070497" => t!("notice.err_0x80070497").to_string(),
+        "0x80070498" => t!("notice.err_0x80070498").to_string(),
+        "0x80070005" => t!("notice.err_0x80070005").to_string(),
+        "0x80070020" => t!("notice.err_0x80070020").to_string(),
+        "0x80070021" => t!("notice.err_0x80070021").to_string(),
+        "0x80070057" => t!("notice.err_0x80070057").to_string(),
+        "0x8007007a" => t!("notice.err_0x8007007a").to_string(),
+        "0x80070070" => t!("notice.err_0x80070070").to_string(),
+        _ => t!("notice.err_unknown").to_string(),
+    }
+}
+
+/// 通知正文之外的弱化说明：错误码原因 + 出错文件路径（若错误里带了）。
+fn notice_detail(text: &str) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some(code) = notice_error_code(text) {
+        parts.push(format!(
+            "{}：{}",
+            t!("notice.reason"),
+            notice_error_reason(code)
+        ));
+    }
+    if let Some(start) = text.find("[target: ") {
+        let rest = &text[start + "[target: ".len()..];
+        if let Some(end) = rest.find(']') {
+            parts.push(format!("{}：{}", t!("notice.target"), &rest[..end]));
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
 
 impl AppShell {
     pub(super) fn notify_with(
@@ -241,12 +292,16 @@ impl AppShell {
         let active_bg = cx.theme().list_active;
         let unread = self.unread_notices();
 
-        let rows: Vec<(usize, NoticeKind, String, bool, String)> = self
+        let total = self.notices.len();
+        let page_count = total.div_ceil(NOTICE_PAGE_SIZE).max(1);
+        let page = self.notice_page.min(page_count - 1);
+        let rows: Vec<(usize, NoticeKind, String, bool, String, Option<String>)> = self
             .notices
             .iter()
             .enumerate()
             .rev()
-            .take(50)
+            .skip(page * NOTICE_PAGE_SIZE)
+            .take(NOTICE_PAGE_SIZE)
             .map(|(index, item)| {
                 (
                     index,
@@ -254,13 +309,14 @@ impl AppShell {
                     item.text.clone(),
                     item.read,
                     format_notice_age(item.created),
+                    notice_detail(&item.text),
                 )
             })
             .collect();
         let empty = rows.is_empty();
 
         let mut list = div().v_flex().w_full().gap_0p5().p_2();
-        for (index, kind, text, read, age) in rows {
+        for (index, kind, text, read, age, detail) in rows {
             let color = notice_color(kind, cx);
             let shell = cx.entity();
             list = list.child(
@@ -300,6 +356,14 @@ impl AppShell {
                                     .when(!read, |element| element.font_medium())
                                     .child(text),
                             )
+                            .when_some(detail, |element, detail| {
+                                element.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(detail),
+                                )
+                            })
                             .child(
                                 div()
                                     .h_flex()
@@ -332,7 +396,7 @@ impl AppShell {
         div()
             .id("notifications-panel")
             .v_flex()
-            .w(px(380.))
+            .w(px(440.))
             .rounded_lg()
             .border_1()
             .border_color(border)
@@ -381,6 +445,8 @@ impl AppShell {
                             .disabled(self.notices.is_empty())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.notices.clear();
+                                this.notice_page = 0;
+                                this.notice_scroll = ScrollHandle::new();
                                 cx.notify();
                             })),
                     ),
@@ -391,12 +457,101 @@ impl AppShell {
             .when(!empty, |element| {
                 element.child(
                     div()
-                        .id("notice-list")
-                        .max_h(px(420.))
-                        .overflow_y_scroll()
-                        .child(list),
+                        .id("notice-list-viewport")
+                        .relative()
+                        .h(px(360.))
+                        .min_h_0()
+                        .flex_none()
+                        .child(
+                            div()
+                                .id("notice-list")
+                                .size_full()
+                                .overflow_y_scroll()
+                                .track_scroll(&self.notice_scroll)
+                                .lock_scroll_axis()
+                                .child(list),
+                        )
+                        .child(
+                            Scrollbar::vertical(&self.notice_scroll)
+                                .mode(ScrollbarMode::Always),
+                        ),
                 )
             })
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .border_t_1()
+                    .border_color(border)
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(format!(
+                                "{} · {}",
+                                format!("{}：{}", t!("notice.total"), total),
+                                format!(
+                                    "{}：{}/{}",
+                                    t!("notice.page"),
+                                    page + 1,
+                                    page_count
+                                ),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .h_flex()
+                            .gap_1()
+                            .child(
+                                Button::new("notice-prev-page")
+                                    .ghost()
+                                    .compact()
+                                    .icon(IconName::ChevronLeft)
+                                    .tooltip(t!("notice.prev_page").to_string())
+                                    .disabled(page == 0)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.notice_page = this.notice_page.saturating_sub(1);
+                                        this.notice_scroll = ScrollHandle::new();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("notice-next-page")
+                                    .ghost()
+                                    .compact()
+                                    .icon(IconName::ChevronRight)
+                                    .tooltip(t!("notice.next_page").to_string())
+                                    .disabled(page + 1 >= page_count)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.notice_page =
+                                            (this.notice_page + 1).min(page_count - 1);
+                                        this.notice_scroll = ScrollHandle::new();
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
+            )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::notice_error_code;
+
+    #[test]
+    fn extracts_windows_error_code_from_notice_text() {
+        assert_eq!(
+            notice_error_code("扫描工作区失败：无法删除文件。(0x80070497)"),
+            Some("0x80070497")
+        );
+        assert_eq!(
+            notice_error_code("no code here"),
+            None
+        );
     }
 }

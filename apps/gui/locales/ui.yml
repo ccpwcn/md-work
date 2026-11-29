@@ -506,6 +506,12 @@ settings.width.wide:
 settings.dialog_hint:
   en: "Workspace, appearance, panels, image hosting and MCP integration"
   zh-CN: "工作区、外观、面板、图床与 MCP 服务设置"
+settings.maximize:
+  en: "Expand settings to near-full window"
+  zh-CN: "放大设置面板至接近全窗口"
+settings.restore_size:
+  en: "Restore settings panel size"
+  zh-CN: "恢复设置面板常规大小"
 settings.nav.general:
   en: "GENERAL"
   zh-CN: "通用"
@@ -668,6 +674,51 @@ notice.hours_ago:
 notice.days_ago:
   en: "%{count} d ago"
   zh-CN: "%{count} 天前"
+notice.reason:
+  en: "Why"
+  zh-CN: "原因"
+notice.target:
+  en: "File"
+  zh-CN: "涉及文件"
+notice.total:
+  en: "Total"
+  zh-CN: "共"
+notice.page:
+  en: "Page"
+  zh-CN: "第"
+notice.prev_page:
+  en: "Previous page"
+  zh-CN: "上一页"
+notice.next_page:
+  en: "Next page"
+  zh-CN: "下一页"
+notice.err_unknown:
+  en: "No built-in explanation for this code; check the message and logs."
+  zh-CN: "暂未收录该错误码说明，请结合错误文本与日志排查。"
+notice.err_0x80070497:
+  en: "Cannot remove the file being replaced. It is usually locked by another program, antivirus or sync tool; check permissions and retry."
+  zh-CN: "无法删除要被替换的文件。通常是文件被其他程序、杀毒软件或同步盘占用；请关闭占用后重试并检查目录权限。"
+notice.err_0x80070498:
+  en: "Cannot move the staged file onto the target; the original file is unchanged. Close programs holding it and retry."
+  zh-CN: "无法把临时文件移动到目标文件，原文件保持未变。请关闭占用该文件的程序后重试。"
+notice.err_0x80070005:
+  en: "Access denied: the file or folder is read-only or write permission is missing."
+  zh-CN: "拒绝访问：文件或目录只读，或当前用户没有写入权限。"
+notice.err_0x80070020:
+  en: "The file is in use by another process."
+  zh-CN: "文件正被其他进程占用。"
+notice.err_0x80070021:
+  en: "Another process has locked part of the file."
+  zh-CN: "另一个程序锁定了文件的一部分。"
+notice.err_0x80070057:
+  en: "Invalid parameter: the path may be invalid or too long."
+  zh-CN: "参数错误：路径可能不合法或过长。"
+notice.err_0x8007007a:
+  en: "The path is too long for Windows to handle."
+  zh-CN: "路径过长，超出 Windows 可处理的长度。"
+notice.err_0x80070070:
+  en: "Not enough disk space."
+  zh-CN: "磁盘空间不足。"
 common.save:
   en: "Save"
   zh-CN: "保存"
@@ -692,6 +743,12 @@ preview.show:
 preview.edit:
   en: "Edit"
   zh-CN: "编辑"
+preview.copy_button:
+  en: "Copy"
+  zh-CN: "复制"
+preview.copy_selection:
+  en: "Copy selection"
+  zh-CN: "复制选区"
 preview.copy:
   en: "Copy all"
   zh-CN: "复制全文"
@@ -699,8 +756,8 @@ preview.copy_all_markdown:
   en: "Copy all as Markdown"
   zh-CN: "复制全文为 Markdown"
 preview.copy_hint:
-  en: "Copies the whole document. To copy a selection, select text and use the right-click menu or Ctrl+C."
-  zh-CN: "复制整篇文档。复制选区请用右键菜单或 Ctrl+C。"
+  en: "Copies the selected text when there is a selection; otherwise copies the whole document."
+  zh-CN: "有选中内容时复制选区，未选中时复制全文。"
 preview.context_copy:
   en: "Copy"
   zh-CN: "复制"

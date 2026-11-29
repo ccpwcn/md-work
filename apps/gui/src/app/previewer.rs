@@ -327,14 +327,17 @@ impl AppShell {
         self.copy_preview_text(&selected, PreviewCopyKind::Text, cx);
     }
 
-    /// 预览区的右键操作：复制选中的渲染文本
-    /// （无选中时复制全文），或复制选中内容对应的 Markdown 源码。
+    /// 预览区的选区复制：只复制选中的渲染文本或对应的 Markdown 源码。
+    /// 没有选中时什么都不做，绝不静默退化成复制全文。
     pub(super) fn copy_preview_text(
         &mut self,
         selected: &str,
         kind: PreviewCopyKind,
         cx: &mut Context<Self>,
     ) {
+        if selected.trim().is_empty() {
+            return;
+        }
         self.ensure_preview(cx);
         let Some(doc) = self.active_doc_entity().cloned() else {
             return;
@@ -345,9 +348,31 @@ impl AppShell {
             PreviewCopyKind::Markdown => ir
                 .as_ref()
                 .map(|ir| markdown_for_selection(ir, &source, selected))
+                .unwrap_or_else(|| selected.to_string()),
+            PreviewCopyKind::Text => selected.to_string(),
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.flash_copied(cx);
+    }
+
+    /// 工具栏的「复制全文」入口：与选区复制分开，避免出现空选区时的歧义。
+    pub(super) fn copy_all_preview_text(
+        &mut self,
+        kind: PreviewCopyKind,
+        cx: &mut Context<Self>,
+    ) {
+        self.ensure_preview(cx);
+        let Some(doc) = self.active_doc_entity().cloned() else {
+            return;
+        };
+        let source = doc.read(cx).text(cx).to_string();
+        let text = match kind {
+            PreviewCopyKind::Markdown => source,
+            PreviewCopyKind::Text => self
+                .preview_cache
+                .as_ref()
+                .map(|cache| cache.ir.to_plain_text())
                 .unwrap_or(source),
-            PreviewCopyKind::Text if !selected.is_empty() => selected.to_string(),
-            PreviewCopyKind::Text => ir.as_ref().map(|ir| ir.to_plain_text()).unwrap_or(source),
         };
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.flash_copied(cx);
@@ -388,12 +413,12 @@ fn block_source_line(block: &Block) -> usize {
 }
 
 /// 把渲染文本的选区映射回生成它的 Markdown 源码行。
-/// 无法定位选区时（例如跨图片或表格）
-/// 退化为复制整篇源码。
+/// 无法定位选区时（例如跨图片或表格）返回选中的渲染文本，
+/// 不再静默复制整篇源码。
 fn markdown_for_selection(ir: &PreviewIr, source: &str, selected: &str) -> String {
     let needle = selected.trim();
     if needle.is_empty() {
-        return source.to_string();
+        return String::new();
     }
     let lines: Vec<&str> = source.lines().collect();
     let plain = ir.to_plain_text();
@@ -406,7 +431,7 @@ fn markdown_for_selection(ir: &PreviewIr, source: &str, selected: &str) -> Strin
         Some(pos) => (pos, pos + needle.len()),
         None => match plain.find(first_line) {
             Some(pos) if !first_line.is_empty() => (pos, pos + first_line.len()),
-            _ => return source.to_string(),
+            _ => return needle.to_string(),
         },
     };
 
@@ -447,7 +472,7 @@ fn markdown_for_selection(ir: &PreviewIr, source: &str, selected: &str) -> Strin
             .trim_end_matches('\n')
             .to_string(),
         Some(from) => lines[from..].join("\n").trim_end_matches('\n').to_string(),
-        None => source.to_string(),
+        None => needle.to_string(),
     }
 }
 
@@ -460,10 +485,10 @@ mod tests {
     const SOURCE: &str = "# Title\n\nHello **world**\n\nSecond line\n";
 
     #[test]
-    fn empty_selection_copies_whole_source() {
+    fn empty_selection_copies_nothing() {
         let ir = PreviewIr::from_markdown(SOURCE);
-        assert_eq!(markdown_for_selection(&ir, SOURCE, ""), SOURCE);
-        assert_eq!(markdown_for_selection(&ir, SOURCE, "  \n "), SOURCE);
+        assert_eq!(markdown_for_selection(&ir, SOURCE, ""), "");
+        assert_eq!(markdown_for_selection(&ir, SOURCE, "  \n "), "");
     }
 
     #[test]
@@ -477,8 +502,8 @@ mod tests {
     }
 
     #[test]
-    fn unmatched_selection_falls_back_to_whole_source() {
+    fn unmatched_selection_falls_back_to_selected_text() {
         let ir = PreviewIr::from_markdown(SOURCE);
-        assert_eq!(markdown_for_selection(&ir, SOURCE, "not in here"), SOURCE);
+        assert_eq!(markdown_for_selection(&ir, SOURCE, "not in here"), "not in here");
     }
 }

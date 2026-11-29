@@ -21,6 +21,7 @@ struct PermSource<'a> {
     id: Uuid,
     label: String,
     entries: &'a [Entry],
+    order: &'a TreeOrder,
 }
 
 /// 由扁平条目重建的真实树节点。父节点索引一定小于子节点，因此可以逆序
@@ -97,10 +98,37 @@ struct PermRow {
 }
 
 /// 把各笔记本的扁平条目还原成树；`roots` 是笔记本根节点索引。
+/// 条目按主界面笔记树的同一规则排序：保存顺序优先、文件夹优先、再按小写名称。
 fn build_perm_nodes(sources: &[PermSource<'_>]) -> (Vec<PermNode>, Vec<usize>) {
     let mut nodes = Vec::new();
     let mut roots = Vec::new();
     for source in sources {
+        // 先按父路径分组，再在每组内使用与主界面一致的排序。
+        // 不能把「不同父节点按完整路径比较」和「同父节点按保存顺序比较」
+        // 混在同一个比较函数里：那会破坏全序，Rust 的排序会直接 panic。
+        let mut by_parent: BTreeMap<&str, Vec<&Entry>> = BTreeMap::new();
+        for item in source.entries {
+            by_parent
+                .entry(parent_rel(&item.rel_path))
+                .or_default()
+                .push(item);
+        }
+        let mut entries: Vec<&Entry> = Vec::with_capacity(source.entries.len());
+        for (parent, items) in &mut by_parent {
+            let saved = source.order.names(parent).map(|names| names.to_vec());
+            items.sort_by(|left, right| {
+                sibling_rank(saved.as_deref(), file_name(&left.rel_path))
+                    .cmp(&sibling_rank(saved.as_deref(), file_name(&right.rel_path)))
+                    .then_with(|| {
+                        let left_folder = left.kind == EntryKind::Folder;
+                        let right_folder = right.kind == EntryKind::Folder;
+                        right_folder.cmp(&left_folder).then_with(|| {
+                            left.name.to_lowercase().cmp(&right.name.to_lowercase())
+                        })
+                    })
+            });
+            entries.extend(items.drain(..));
+        }
         let root = nodes.len();
         nodes.push(PermNode {
             key: NodeKey::notebook(source.id),
@@ -113,7 +141,7 @@ fn build_perm_nodes(sources: &[PermSource<'_>]) -> (Vec<PermNode>, Vec<usize>) {
         // rel_path -> 节点索引；空串代表笔记本根。
         let mut index: HashMap<&str, usize> = HashMap::new();
         index.insert("", root);
-        for entry in source.entries {
+        for entry in entries {
             let parent = index
                 .get(parent_rel(&entry.rel_path))
                 .copied()
@@ -1168,6 +1196,7 @@ impl AppShell {
                 id: entry.notebook.marker.id,
                 label: entry.notebook.display_name().to_string(),
                 entries: &entry.tree,
+                order: &entry.order,
             })
             .collect();
         let (nodes, roots) = build_perm_nodes(&sources);
@@ -1532,6 +1561,7 @@ impl AppShell {
                     id: entry.notebook.marker.id,
                     label: entry.notebook.display_name().to_string(),
                     entries: &entry.tree,
+                    order: &entry.order,
                 })
                 .collect();
             let (nodes, _roots) = build_perm_nodes(&sources);
@@ -2475,6 +2505,7 @@ mod tests {
         PermDisplay, PermSource, build_perm_nodes, perm_aggregates, perm_capped, perm_descendants,
         perm_display, perm_rows,
     };
+    use crate::app::TreeOrder;
     use mdwork_core::mcp_permissions::{
         ChildAggregate, GrantMode, NodeKey, PermLevel, PermissionTree,
     };
@@ -2507,16 +2538,70 @@ mod tests {
         ]
     }
 
-    fn sources(items: &[Entry]) -> Vec<PermSource<'_>> {
+    fn sources<'a>(items: &'a [Entry], order: &'a TreeOrder) -> Vec<PermSource<'a>> {
         vec![PermSource {
             id: id(),
             label: "demo".to_string(),
             entries: items,
+            order,
         }]
     }
 
     fn all_nodes() -> (Vec<super::PermNode>, Vec<usize>) {
-        build_perm_nodes(&sources(&entries()))
+        let order = TreeOrder::default();
+        build_perm_nodes(&sources(&entries(), &order))
+    }
+
+    #[test]
+    fn nodes_follow_saved_sibling_order() {
+        let items = vec![
+            entry("根.md", EntryKind::Note),
+            entry("工作", EntryKind::Folder),
+        ];
+        let mut order = TreeOrder::default();
+        order.set_names("", vec!["根.md".to_string(), "工作".to_string()]);
+        let sources = vec![PermSource {
+            id: id(),
+            label: "demo".to_string(),
+            entries: &items,
+            order: &order,
+        }];
+        let (nodes, roots) = build_perm_nodes(&sources);
+        let labels: Vec<_> = nodes[roots[0]]
+            .children
+            .iter()
+            .map(|&index| nodes[index].label.as_str())
+            .collect();
+        assert_eq!(labels, vec!["根.md", "工作"]);
+    }
+
+    #[test]
+    fn nodes_sort_across_parents_without_comparator_cycle() {
+        let items = vec![
+            entry("a.md", EntryKind::Note),
+            entry("z.md", EntryKind::Note),
+            entry("m", EntryKind::Folder),
+            entry("m/x.md", EntryKind::Note),
+        ];
+        let mut order = TreeOrder::default();
+        order.set_names("", vec!["a.md".into(), "z.md".into(), "m".into()]);
+        let sources = vec![PermSource {
+            id: id(),
+            label: "demo".to_string(),
+            entries: &items,
+            order: &order,
+        }];
+
+        let (nodes, roots) = build_perm_nodes(&sources);
+        let root_children: Vec<_> = nodes[roots[0]]
+            .children
+            .iter()
+            .map(|&index| nodes[index].label.as_str())
+            .collect();
+        assert_eq!(root_children, vec!["a.md", "z.md", "m"]);
+        let folder_index = nodes[roots[0]].children[2];
+        assert_eq!(nodes[folder_index].children.len(), 1);
+        assert_eq!(nodes[nodes[folder_index].children[0]].label, "x.md");
     }
 
     #[test]
@@ -2552,14 +2637,18 @@ mod tests {
         let folder = &nodes[root.children[0]];
         assert_eq!(folder.label, "工作");
         assert_eq!(folder.children.len(), 2);
-        assert_eq!(nodes[folder.children[1]].depth, 2);
-        assert!(nodes[folder.children[1]].is_folder);
+        for &child in &folder.children {
+            assert_eq!(nodes[child].depth, 2);
+        }
+        assert!(nodes[folder.children[0]].is_folder);
+        assert!(!nodes[folder.children[1]].is_folder);
     }
 
     #[test]
     fn only_expanded_nodes_become_visible_rows() {
         let items = entries();
-        let sources = sources(&items);
+        let order = TreeOrder::default();
+        let sources = sources(&items, &order);
         let (nodes, roots) = build_perm_nodes(&sources);
         let tree = PermissionTree {
             mode: GrantMode::Single,
@@ -2587,13 +2676,14 @@ mod tests {
         }
         let rows = perm_rows(&nodes, &roots, &aggs, &tree, &all);
         assert_eq!(rows.len(), 6);
-        assert_eq!(rows[4].label, "暂存.md");
+        assert_eq!(rows[4].label, "设计.md");
     }
 
     #[test]
     fn aggregates_cover_all_descendants_in_one_pass() {
         let items = entries();
-        let sources = sources(&items);
+        let order = TreeOrder::default();
+        let sources = sources(&items, &order);
         let (nodes, _roots) = build_perm_nodes(&sources);
         let mut tree = PermissionTree::default();
         let folder = NodeKey::entry(id(), "工作");
@@ -2652,7 +2742,8 @@ mod tests {
     #[test]
     fn display_in_linked_mode_aggregates_children() {
         let items = entries();
-        let sources = sources(&items);
+        let order = TreeOrder::default();
+        let sources = sources(&items, &order);
         let (nodes, _roots) = build_perm_nodes(&sources);
         let mut tree = PermissionTree::default();
         // 笔记本根先授权，否则整条祖先链都是隐藏，聚合等级会被正确压到隐藏。

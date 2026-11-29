@@ -67,6 +67,7 @@ impl AppShell {
         });
         self.settings = Some(SettingsDialog {
             tab: SettingsTab::Workspace,
+            expanded: false,
             previous_focus,
             workspace_name,
             ui_font,
@@ -1641,6 +1642,7 @@ impl AppShell {
             return div().into_any_element();
         };
         let tab = dialog.tab;
+        let expanded = dialog.expanded;
         let border = cx.theme().border;
         let popover = cx.theme().popover;
         let foreground = cx.theme().popover_foreground;
@@ -1690,8 +1692,15 @@ impl AppShell {
                 div()
                     .id("settings-dialog")
                     .v_flex()
-                    .w(px(880.))
-                    .h(px(600.))
+                    .when(!expanded, |el| {
+                        el.w(relative(0.82))
+                            .min_w(px(940.))
+                            .max_w(px(1180.))
+                            .h(relative(0.84))
+                            .min_h(px(660.))
+                            .max_h(px(820.))
+                    })
+                    .when(expanded, |el| el.w(relative(0.97)).h(relative(0.96)))
                     .rounded_lg()
                     .border_1()
                     .border_color(border)
@@ -1727,6 +1736,27 @@ impl AppShell {
                                     ),
                             )
                             .child(div().flex_1())
+                            .child(
+                                Button::new("settings-expand")
+                                    .ghost()
+                                    .compact()
+                                    .icon(if expanded {
+                                        IconName::WindowRestore
+                                    } else {
+                                        IconName::WindowMaximize
+                                    })
+                                    .tooltip(if expanded {
+                                        t!("settings.restore_size").to_string()
+                                    } else {
+                                        t!("settings.maximize").to_string()
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(dialog) = this.settings.as_mut() {
+                                            dialog.expanded = !dialog.expanded;
+                                            cx.notify();
+                                        }
+                                    })),
+                            )
                             .child(
                                 Button::new("settings-close")
                                     .ghost()

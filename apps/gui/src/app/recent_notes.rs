@@ -8,6 +8,13 @@ use super::*;
 /// 第一帧最多绘制多少行；超出的行靠关键字过滤定位，避免 Debug 构建卡顿。
 const RECENT_VISIBLE_LIMIT: usize = 80;
 
+struct RecentNoteCandidate {
+    label: String,
+    is_folder: bool,
+    created: u64,
+    modified: u64,
+}
+
 impl AppShell {
     pub(super) fn open_recent_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.recent_notes.is_some() {
@@ -85,53 +92,74 @@ impl AppShell {
             ),
             None => return,
         };
-        // 以 viewed_at 为主、记录顺序为辅：跨会话的时间戳不会失真，
-        // 同一秒内打开多篇时仍按「后打开的在前」排列。
-        let viewed: HashMap<(Uuid, &str), (u64, u64)> = self
-            .session
-            .recent_notes
-            .iter()
-            .enumerate()
-            .map(|(index, record)| {
-                (
-                    (record.notebook, record.path.as_str()),
-                    (record.viewed_at, u64::MAX - index as u64),
-                )
-            })
-            .collect();
-        let mut rows = Vec::new();
+        // 用完整笔记树建立候选表，而不是当前展开出来的 rows。重启后文件夹
+        // 默认折叠、rows 只包含少量可见行，直接用 rows 会把历史里的大多数
+        // 笔记过滤掉，看起来像「最近笔记不持久化」。仅保留仍存在的条目，
+        // 避免已删除笔记点开后报错。
+        let mut candidates: HashMap<(Uuid, &str), RecentNoteCandidate> = HashMap::new();
         for entry in &self.notebooks {
             let id = entry.notebook.marker.id;
             let notebook_name = entry.notebook.display_name();
-            for row in &entry.rows {
-                // 单栏展示全名：笔记本/文件夹/笔记名称（笔记去掉 .md）。
-                let mut path = row.rel_path.replace('\\', "/");
-                if row.kind == EntryKind::Note {
+            for item in &entry.tree {
+                let mut path = item.rel_path.replace('\\', "/");
+                if item.kind == EntryKind::Note {
                     path = path.strip_suffix(".md").unwrap_or(&path).to_string();
                 }
-                let label = format!("{notebook_name}/{path}");
-                if !query.is_empty() && fuzzy_score(&label.to_lowercase(), &query).is_none() {
-                    continue;
-                }
-                let stamp = match sort {
-                    // 没有浏览记录的笔记不参与「最近浏览」，否则会退化成
-                    // 按全名字母序，看起来像被当成最近访问过。
-                    RecentNotesSort::Viewed => {
-                        let Some(stamp) = viewed.get(&(id, row.rel_path.as_str())).copied() else {
-                            continue;
-                        };
-                        stamp
+                candidates.insert(
+                    (id, item.rel_path.as_str()),
+                    RecentNoteCandidate {
+                        label: format!("{notebook_name}/{path}"),
+                        is_folder: item.kind == EntryKind::Folder,
+                        created: item.created,
+                        modified: item.modified,
+                    },
+                );
+            }
+        }
+        let mut rows = Vec::new();
+        match sort {
+            // 「最近浏览」直接遍历持久化的历史，不遍历当前展开树行。以
+            // viewed_at 为主、记录顺序为辅：同秒打开多篇时后打开的在前。
+            RecentNotesSort::Viewed => {
+                for (index, record) in self.session.recent_notes.iter().enumerate() {
+                    let Some(candidate) =
+                        candidates.get(&(record.notebook, record.path.as_str()))
+                    else {
+                        continue;
+                    };
+                    if !query.is_empty()
+                        && fuzzy_score(&candidate.label.to_lowercase(), &query).is_none()
+                    {
+                        continue;
                     }
-                    RecentNotesSort::Modified => (row.modified, 0),
-                    RecentNotesSort::Created => (row.created, 0),
-                };
-                rows.push(RecentNoteRow {
-                    notebook: id,
-                    path: row.rel_path.clone(),
-                    label,
-                    is_folder: row.kind == EntryKind::Folder,
-                    stamp,
-                });
+                    rows.push(RecentNoteRow {
+                        notebook: record.notebook,
+                        path: record.path.clone(),
+                        label: candidate.label.clone(),
+                        is_folder: candidate.is_folder,
+                        stamp: (record.viewed_at, u64::MAX - index as u64),
+                    });
+                }
+            }
+            RecentNotesSort::Modified | RecentNotesSort::Created => {
+                for ((notebook, path), candidate) in candidates.iter() {
+                    if !query.is_empty()
+                        && fuzzy_score(&candidate.label.to_lowercase(), &query).is_none()
+                    {
+                        continue;
+                    }
+                    rows.push(RecentNoteRow {
+                        notebook: *notebook,
+                        path: path.to_string(),
+                        label: candidate.label.clone(),
+                        is_folder: candidate.is_folder,
+                        stamp: match sort {
+                            RecentNotesSort::Modified => (candidate.modified, 0),
+                            RecentNotesSort::Created => (candidate.created, 0),
+                            RecentNotesSort::Viewed => unreachable!(),
+                        },
+                    });
+                }
             }
         }
         // 跨笔记本按右上角的排序依据统一倒序；同分时按全名排，保持结果稳定。

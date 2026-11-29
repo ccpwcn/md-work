@@ -6,8 +6,10 @@ use super::mcp_settings::perm_level_icon;
 use super::util::*;
 use super::*;
 
-/// 树行悬浮时为 `…` / `+` 操作区预留的宽度；平时不占用名称空间。
-const TRAILING_SLOT: f32 = 68.0;
+/// 树行悬浮时为 `…` / `+` 操作区预留的宽度；右侧还要给常驻滚动条留空。
+const TRAILING_SLOT: f32 = 84.0;
+/// 行尾操作区与滚动条之间的安全距离，避免「新建子笔记」难点中。
+const TRAILING_GUTTER: f32 = 12.0;
 
 /// 构造树行右键菜单的回调。
 /// 需要 `Window` 与 `Context<PopupMenu>` 才能创建「MCP 授权」二级菜单。
@@ -281,7 +283,8 @@ impl AppShell {
                                 .flex()
                                 .items_center()
                                 .gap_1()
-                                .px_2()
+                                .pl_2()
+                                .pr(px(TRAILING_GUTTER + 4.0))
                                 .rounded_md()
                                 .cursor_pointer()
                                 .bg(if is_selected || is_active {
@@ -909,7 +912,7 @@ impl AppShell {
                                 .items_center()
                                 .gap_1()
                                 .pl(px(10.0 + depth * 14.0))
-                                .pr_2()
+                                .pr(px(TRAILING_GUTTER + 4.0))
                                 .rounded_md()
                                 .cursor_pointer()
                                 .bg(background)
@@ -1267,7 +1270,7 @@ fn sidebar_row_trailing(
     let mut actions = div()
         .id(format!("tree-actions-{index}"))
         .absolute()
-        .right_0()
+        .right(px(TRAILING_GUTTER))
         .h_full()
         .h_flex()
         .items_center()

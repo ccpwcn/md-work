@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{
-    ElementExt as _, FocusTrapElement as _, InteractiveElementExt as _, ScrollableMask,
+    ElementExt as _, FocusTrapElement as _, GlobalState, InteractiveElementExt as _, ScrollableMask,
     StyledExt as _,
 };
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -416,6 +416,8 @@ enum SettingsTab {
 
 struct SettingsDialog {
     tab: SettingsTab,
+    /// 是否把设置面板放大到接近整个窗口。
+    expanded: bool,
     /// 打开设置前的焦点，关闭时还回去，避免焦点悬空导致 Ctrl+E 等快捷键失灵。
     previous_focus: Option<FocusHandle>,
     workspace_name: Entity<InputState>,
@@ -651,6 +653,10 @@ pub struct AppShell {
     active_doc: Option<usize>,
     notices: Vec<NoticeItem>,
     notice_panel: bool,
+    /// 通知浮层当前页（每页 20 条，0 为最新一页）。
+    notice_page: usize,
+    /// 通知浮层列表的滚动位置与常驻滚动条。
+    notice_scroll: ScrollHandle,
     workspace_registry: WorkspaceRegistry,
     workspace_menu: bool,
     /// 标题栏「主题」下拉是否展开，与工作区 / 通知浮层互斥。
@@ -1074,6 +1080,8 @@ impl AppShell {
                 })
                 .collect(),
             notice_panel: false,
+            notice_page: 0,
+            notice_scroll: ScrollHandle::new(),
             workspace_registry: registry,
             workspace_menu: false,
             theme_menu: false,

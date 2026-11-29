@@ -323,6 +323,8 @@ GUI 默认不启动 HTTP 服务（`mcp_http = false`），端口默认 `11026`�
 10. **隐蔽过滤**（带令牌连接）：`list_notebooks`、`list_notes`、`search_notes`、`list_bookmarks`、`resources/list` 都会按 ACL 与权限树过滤，连隐藏笔记的数量/名字都不会泄露；返回空列表时先检查权限页，而不是怀疑工作区为空。无令牌的本地可信连接不经过这两层，返回工作区全量内容。
 11. **端口与生命周期**：端口占用会明确报错，不自动改端口；GUI 关闭开关或退出后 HTTP 连接立即不可用，stdio 不受影响。CLI 与 GUI 版本需一致。
 12. **能力边界**：无 `prompts`、采样、资源订阅等可选能力；`resources/list` 上限 500 条；导出依赖本地 Typst 组件，失败返回 `EXPORT_FAILED`。
+13. **客户端代理工具不等于 MCP 服务**：类似 `mcp_get_tool_description` 的调用通常是 IDE/Agent 自己的代理工具注册表查询，不是 MCP 协议方法，也不是墨笺服务实现的工具。标准协议只保证 `tools/list` / `tools/call`：按 `tools/list` 返回的裸名（如 `server_status`）调用即可；代理若给工具加了前缀或换了会话注册表，可能出现「直连能列出工具，代理查描述却 Tool not found」。判断是否真的走到墨笺：看 `%LOCALAPPDATA%\md-work\mcp\audit\YYYY-MM.jsonl` 是否留痕；没有条目就说明请求在客户端本地已失败。
+14. **MCP 不是文件系统沙箱**：如果 Agent 本身有本地文件读写权限，它完全可能绕过 md-work-cli 直接读工作区 Markdown。授权、权限树和审计只约束**经 MCP 发起的工具调用**；需要强制审计时，应在 Agent 侧禁用/限制直接文件访问，只暴露 md-work 的 MCP 工具，而不是假定指定一个目录就必须走墨笺。
 
 ---
 
@@ -361,6 +363,8 @@ Content-Length: ...
 | 写入返回 `CONFLICT` | 文件在读取后被改动，`sha256` 过期 | 重新 `read_note` 拿新的 `sha256` |
 | 启动 HTTP 提示端口被占用 | 已有 GUI 或另一个 CLI 在监听 | 停掉旧进程，或换 `--port` 并同步改客户端 URL |
 | GUI 退出后 HTTP 连不上 | GUI 托管的子进程随 GUI 结束 | 改用 stdio，或独立启动 `mcp serve --http` |
+| 客户端能 `tools/list`，但 `mcp_get_tool_description` 报 `Tool not found` | 该调用属于客户端代理注册表，未使用服务返回的裸工具名，或 HTTP 会话过期/重建 | 无需改墨笺服务；用 `tools/list` 的全限定名或代理自己的 list 工具，新会话先重新 `tools/list`，必要时改 stdio；用审计日志确认调用是否到达墨笺 |
+| Agent 似乎直接读了 Markdown，而不是走 MCP | Agent 同时拥有本地文件工具；MCP 只约束经 `tools/call` 的请求 | 在 Agent 侧关闭直接文件访问或只启用 md-work MCP；需要审计时以 `mcp\audit\` 为准 |
 
 ---
 

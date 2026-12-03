@@ -2,7 +2,6 @@ use super::previewer::PreviewCopyKind;
 use super::util::*;
 use super::*;
 use crate::print::{self, PrintResult};
-use gpui_kit::base::TextSelection;
 use gpui_kit::component::input::{Redo, Undo};
 
 impl AppShell {
@@ -49,11 +48,7 @@ impl AppShell {
             } else {
                 t!("preview.nowrap").to_string()
             };
-            let copy_label = if self.copied {
-                t!("preview.copied").to_string()
-            } else {
-                t!("preview.copy_button").to_string()
-            };
+            let copy_label = t!("preview.copy_button").to_string();
             left = left
                 .child(
                     Button::new("tb-toggle-wrap")
@@ -68,45 +63,18 @@ impl AppShell {
                         .compact()
                         .label(copy_label)
                         .tooltip(t!("preview.copy_hint").to_string())
-                        // 工具栏按钮会触发窗口级左键按下；先抑制选区清理，
-                        // 才能在 on_click 里拿到用户刚选中的文字。
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                            GlobalState::suppress_text_selection(cx)
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            let selected = TextSelection::selected_text(window, cx);
-                            if selected.trim().is_empty() {
-                                this.copy_all_preview_text(PreviewCopyKind::Text, cx);
-                            } else {
-                                this.copy_preview_text(&selected, PreviewCopyKind::Text, cx);
-                            }
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.copy_all_preview_text(PreviewCopyKind::Text, cx);
                         }))
                         .dropdown_caret(true)
                         .dropdown_menu({
                             let shell = shell.clone();
-                            let selection_label = t!("preview.copy_selection").to_string();
                             let copy_label = t!("preview.copy").to_string();
                             let markdown_label = t!("preview.copy_all_markdown").to_string();
-                            move |menu, window, cx| {
-                                // 菜单打开时选区还在；提前取出来，菜单点击不会再
-                                // 因为焦点变化而读到空选区。
-                                let selected = TextSelection::selected_text(window, cx);
-                                let selection_shell = shell.clone();
+                            move |menu, _, _| {
                                 let text_shell = shell.clone();
                                 let markdown_shell = shell.clone();
-                                let selected_for_menu = selected.clone();
-                                menu.item(PopupMenuItem::new(selection_label.clone()).on_click(
-                                    move |_, _, cx| {
-                                        let _ = selection_shell.update(cx, |this, cx| {
-                                            this.copy_preview_text(
-                                                &selected_for_menu,
-                                                PreviewCopyKind::Text,
-                                                cx,
-                                            );
-                                        });
-                                    },
-                                ))
-                                .item(PopupMenuItem::new(copy_label.clone()).on_click(
+                                menu.item(PopupMenuItem::new(copy_label.clone()).on_click(
                                     move |_, _, cx| {
                                         let _ = text_shell.update(cx, |this, cx| {
                                             this.copy_all_preview_text(PreviewCopyKind::Text, cx);

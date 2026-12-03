@@ -34,7 +34,8 @@ gpui_kit::actions!(
         ToggleItalic,
         InsertLink,
         PastePlain,
-        CopyPreview
+        CopyPreview,
+        RecoverUi
     ]
 );
 
@@ -119,6 +120,7 @@ fn main() {
                 KeyBinding::new("ctrl-k", InsertLink, None),
                 KeyBinding::new("ctrl-shift-v", PastePlain, None),
                 KeyBinding::new("ctrl-c", CopyPreview, None),
+                KeyBinding::new("ctrl-alt-r", RecoverUi, None),
             ]);
 
             let mut startup = Some(startup);

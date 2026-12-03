@@ -4,7 +4,7 @@
 ;   cargo run -p xtask -- package
 ;   cargo run -p xtask -- installer
 ; or manually:
-;   makensis /DVERSION=1.3.7 /DDIST=<workspace>\dist\md-work-1.3.7-win64 md-work.nsi
+;   makensis /DVERSION=1.3.8 /DDIST=<workspace>\dist\md-work-1.3.8-win64 md-work.nsi
 ;
 ; Only HKCU is written and nothing is installed machine-wide, so no elevation
 ; is required. The app's own "用墨笺打开" verb (HKCU\Software\Classes) is left
@@ -25,7 +25,7 @@ Var DELETE_USER_DATA
 Var DELETE_USER_DATA_CHECKBOX
 
 !ifndef VERSION
-  !define VERSION "1.3.7"
+  !define VERSION "1.3.8"
 !endif
 !ifndef DIST
   !error "Pass /DDIST=<path to dist\md-work-<ver>-win64>"
@@ -97,6 +97,8 @@ LangString RESTARTED_TEXT ${LANG_SIMPCHINESE} "程序或 MCP 服务仍被占用�
 LangString RESTARTED_TEXT ${LANG_ENGLISH} "The app or MCP service is still running (it may have been restarted by an AI client).$\r$\nClose the MoJiān MCP connection in that client, then run the installer again."
 LangString UN_RESTARTED_TEXT ${LANG_SIMPCHINESE} "程序或 MCP 服务仍被占用（可能被 AI 客户端重新启动）。$\r$\n请先在该客户端中关闭墨笺 MCP 连接，然后重新运行卸载程序。"
 LangString UN_RESTARTED_TEXT ${LANG_ENGLISH} "The app or MCP service is still running (it may have been restarted by an AI client).$\r$\nClose the MoJiān MCP connection in that client, then run the uninstaller again."
+LangString REPLACE_FAILED_TEXT ${LANG_SIMPCHINESE} "旧程序文件仍被占用，无法完成替换（可能被 AI 客户端重新启动）。$\r$\n请先在该客户端中关闭墨笺 MCP 连接，然后重新运行安装程序。"
+LangString REPLACE_FAILED_TEXT ${LANG_ENGLISH} "The old program files are still locked and cannot be replaced (they may have been restarted by an AI client).$\r$\nClose the MoJiān MCP connection in that client, then run the installer again."
 LangString UN_DATA_TITLE ${LANG_SIMPCHINESE} "卸载选项"
 LangString UN_DATA_TITLE ${LANG_ENGLISH} "Uninstall options"
 LangString UN_DATA_SUBTITLE ${LANG_SIMPCHINESE} "选择卸载时要保留哪些数据"
@@ -182,21 +184,29 @@ Function KillAppProcesses
   Pop $0
 FunctionEnd
 
-; stdio MCP 服务由 AI 客户端拉起，可能在 .onInit 结束后被自动重启，
-; 导致覆盖 EXE 时文件仍被占用。复制前再确认并重试几次。
+; stdio MCP 服务由 AI 客户端拉起，可能在 .onInit 结束后被自动重启。
+; 先结束进程，再删除旧 EXE：文件一旦被删除，客户端此刻再拉起进程也只会
+; 拿到不存在的路径，不会重新锁定目标文件。随后安装程序用 .new 临时文件
+; 改名到位，把“结束进程 → 删除 → 改名”压缩到一个很短的临界区。
 Function EnsureAppProcessesStopped
   StrCpy $R0 "0"
 retry_kill:
   Call KillAppProcesses
-  Sleep 300
+  Sleep 200
   Call IsMcpServiceRunning
   Call IsAppRunning
   ${If} $APP_RUNNING == "0"
   ${AndIf} $MCP_SERVICE_RUNNING == "0"
-    Return
+    Delete "$INSTDIR\${APP_EXE}"
+    Delete "$INSTDIR\${APP_CLI}"
+    ${IfNot} ${FileExists} "$INSTDIR\${APP_EXE}"
+      ${IfNot} ${FileExists} "$INSTDIR\${APP_CLI}"
+        Return
+      ${EndIf}
+    ${EndIf}
   ${EndIf}
   IntOp $R0 $R0 + 1
-  ${If} $R0 < 8
+  ${If} $R0 < 12
     Goto retry_kill
   ${EndIf}
   IfSilent silent_abort 0
@@ -363,8 +373,20 @@ FunctionEnd
 
 Section "主程序" SEC_MAIN
   SetOutPath "$INSTDIR"
-  ; 复制可执行文件前再确认一次，避免被 AI 客户端重启的 MCP 服务占用文件。
+  ; 先把新 EXE 写成临时文件：复制 50+ MB 期间旧进程仍在运行也没关系，
+  ; 真正要求目标文件不被占用的只有最后的删除与改名两步。
+  Delete "$INSTDIR\${APP_EXE}.new"
+  Delete "$INSTDIR\${APP_CLI}.new"
+  File "/oname=${APP_EXE}.new" "${DIST}\${APP_EXE}"
+  File "/oname=${APP_CLI}.new" "${DIST}\${APP_CLI}"
+  ; 结束旧进程并删除旧 EXE，再把临时文件改名到位。
   Call EnsureAppProcessesStopped
+  ClearErrors
+  Rename "$INSTDIR\${APP_EXE}.new" "$INSTDIR\${APP_EXE}"
+  IfErrors replace_failed
+  ClearErrors
+  Rename "$INSTDIR\${APP_CLI}.new" "$INSTDIR\${APP_CLI}"
+  IfErrors replace_failed
   ; 官方发布文档升级前先去掉旧副本的只读属性，否则 File 覆盖可能失败。
   ${If} ${FileExists} "$INSTDIR\changelog.md"
     SetFileAttributes "$INSTDIR\changelog.md" NORMAL
@@ -378,8 +400,6 @@ Section "主程序" SEC_MAIN
   ${If} ${FileExists} "$INSTDIR\墨笺-html-子集.md"
     SetFileAttributes "$INSTDIR\墨笺-html-子集.md" NORMAL
   ${EndIf}
-  File "${DIST}\${APP_EXE}"
-  File "${DIST}\${APP_CLI}"
   File "${DIST}\changelog.md"
   File "${DIST}\mcp.md"
   File "${DIST}\欢迎使用墨笺.md"
@@ -426,6 +446,13 @@ Section "主程序" SEC_MAIN
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKCU "${APP_KEY}" "EstimatedSize" "$0"
+  Goto main_done
+replace_failed:
+  IfSilent replace_failed_silent 0
+  MessageBox MB_OK|MB_ICONSTOP "$(REPLACE_FAILED_TEXT)"
+replace_failed_silent:
+  Abort
+main_done:
 SectionEnd
 
 Section "Uninstall"

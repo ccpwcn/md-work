@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{
-    ElementExt as _, FocusTrapElement as _, GlobalState, InteractiveElementExt as _, ScrollableMask,
+    ElementExt as _, FocusTrapElement as _, InteractiveElementExt as _, ScrollableMask,
     StyledExt as _,
 };
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -720,7 +720,6 @@ pub struct AppShell {
     math_pending: HashSet<u64>,
     image_paths: HashMap<u64, Option<preview::PreviewImage>>,
     images_pending: HashSet<u64>,
-    copied: bool,
     /// Active panel of the left sidebar (only panels docked left are shown).
     left_panel: SidePanel,
     /// Whether the left sidebar is collapsed to its panel button rail.
@@ -971,6 +970,29 @@ impl AppShell {
         self.panel_focus[id].clone()
     }
 
+    /// Drop transient drag/click state that can survive a lost mouse-up (for
+    /// example when the pointer is released outside the window) or a focus
+    /// change. Such leftovers keep a drag listener mounted and make normal
+    /// clicks appear to do nothing. Returns true when anything was cleared.
+    pub(super) fn recover_stuck_input(&mut self, cx: &mut Context<Self>) -> bool {
+        let panel_resize = self.panel_resize.take().is_some();
+        let tab_drag = self.tab_drag.take().is_some();
+        let tree_drag = self.tree_drag.take().is_some();
+        let click_suppressed = std::mem::take(&mut self.tree_click_suppressed);
+        let recovered = panel_resize || tab_drag || tree_drag || click_suppressed;
+        if recovered {
+            tracing::info!(
+                panel_resize,
+                tab_drag,
+                tree_drag,
+                click_suppressed,
+                "已清除滞留的拖拽/点击状态"
+            );
+            cx.notify();
+        }
+        recovered
+    }
+
     /// Put keyboard focus inside a panel when it opens. Without this, Tab would
     /// follow the still-focused main UI even though the panel is on screen.
     pub(super) fn focus_panel(&self, id: &'static str, window: &mut Window, cx: &mut App) {
@@ -1137,7 +1159,6 @@ impl AppShell {
             math_pending: HashSet::new(),
             image_paths: HashMap::new(),
             images_pending: HashSet::new(),
-            copied: false,
             left_panel: SidePanel::Notes,
             left_panel_collapsed: false,
             right_panel: SidePanel::Notes,
@@ -1229,6 +1250,15 @@ impl AppShell {
             if matches!(event, InputEvent::Change) {
                 this.schedule_search(cx);
             }
+        })
+        .detach();
+
+        // A pointer gesture that ends outside the window never delivers its
+        // mouse-up to GPUI. Clear any drag state when focus returns to the main
+        // panel so the leftover listeners cannot swallow subsequent clicks.
+        let main_focus = this.panel_focus(panel::MAIN);
+        cx.on_focus_in(&main_focus, window, |this, _window, cx| {
+            this.recover_stuck_input(cx);
         })
         .detach();
 
@@ -1351,6 +1381,9 @@ impl Render for AppShell {
             // Input Escape propagates when clean_on_escape is off; cancel
             // in-place rename / notebook rename instead of leaving focus stuck.
             .on_action(cx.listener(|this, _: &InputEscape, window, cx| {
+                if this.recover_stuck_input(cx) {
+                    return;
+                }
                 if this.recent_notes.is_some() {
                     this.close_recent_notes(window, cx);
                 } else if this.move_picker.is_some() {
@@ -1360,6 +1393,9 @@ impl Render for AppShell {
                 } else if this.renaming_notebook.is_some() {
                     this.cancel_notebook_rename(cx);
                 }
+            }))
+            .on_action(cx.listener(|this, _: &crate::RecoverUi, _window, cx| {
+                this.recover_stuck_input(cx);
             }))
             .on_action(cx.listener(|this, _: &crate::SaveDoc, _window, cx| {
                 if this.palette.is_some() || this.prompt.is_some() || this.move_picker.is_some() {

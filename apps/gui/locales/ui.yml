@@ -746,9 +746,6 @@ preview.edit:
 preview.copy_button:
   en: "Copy"
   zh-CN: "复制"
-preview.copy_selection:
-  en: "Copy selection"
-  zh-CN: "复制选区"
 preview.copy:
   en: "Copy all"
   zh-CN: "复制全文"
@@ -756,17 +753,17 @@ preview.copy_all_markdown:
   en: "Copy all as Markdown"
   zh-CN: "复制全文为 Markdown"
 preview.copy_hint:
-  en: "Copies the selected text when there is a selection; otherwise copies the whole document."
-  zh-CN: "有选中内容时复制选区，未选中时复制全文。"
+  en: "Open the copy menu: copy the whole document as plain text or as Markdown."
+  zh-CN: "打开复制菜单，可复制全文或全文为 Markdown。"
+preview.no_selection:
+  en: "Select some text in the preview first."
+  zh-CN: "请先在预览区选中要复制的文本。"
 preview.context_copy:
   en: "Copy"
   zh-CN: "复制"
 preview.context_copy_markdown:
   en: "Copy as Markdown"
   zh-CN: "复制为 Markdown"
-preview.copied:
-  en: "Copied"
-  zh-CN: "已复制"
 preview.wrap:
   en: "Wrap: on"
   zh-CN: "换行：开"

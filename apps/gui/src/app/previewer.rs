@@ -328,7 +328,7 @@ impl AppShell {
     }
 
     /// 预览区的选区复制：只复制选中的渲染文本或对应的 Markdown 源码。
-    /// 没有选中时什么都不做，绝不静默退化成复制全文。
+    /// 没有选中时给出提示，绝不静默退化成复制全文。
     pub(super) fn copy_preview_text(
         &mut self,
         selected: &str,
@@ -336,6 +336,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         if selected.trim().is_empty() {
+            self.notify_warning(t!("preview.no_selection").to_string(), cx);
             return;
         }
         self.ensure_preview(cx);
@@ -352,7 +353,6 @@ impl AppShell {
             PreviewCopyKind::Text => selected.to_string(),
         };
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.flash_copied(cx);
     }
 
     /// 工具栏的「复制全文」入口：与选区复制分开，避免出现空选区时的歧义。
@@ -375,22 +375,6 @@ impl AppShell {
                 .unwrap_or(source),
         };
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.flash_copied(cx);
-    }
-
-    fn flash_copied(&mut self, cx: &mut Context<Self>) {
-        self.copied = true;
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(1200))
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.copied = false;
-                cx.notify();
-            });
-        })
-        .detach();
     }
 }
 

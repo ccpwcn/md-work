@@ -764,6 +764,7 @@ impl AppShell {
         to: &str,
         cx: &mut Context<Self>,
     ) {
+        self.move_session_note_paths(source_notebook_id, from, dest_notebook_id, to);
         let Some(notebook) = self
             .notebooks
             .iter()
@@ -1357,6 +1358,7 @@ impl AppShell {
         to: &str,
         cx: &mut Context<Self>,
     ) {
+        self.rekey_session_note_paths(notebook_id, from, to);
         let Some(notebook) = self
             .notebooks
             .iter()

@@ -286,6 +286,11 @@ Input:
     zh-CN: 增加
     zh-HK: 增加
     zh-TW: 增加
+  Match Case:
+    en: Match case
+    zh-CN: 区分大小写
+    zh-HK: 區分大小寫
+    zh-TW: 區分大小寫
   Replace:
     en: Replace
     zh-CN: 替换

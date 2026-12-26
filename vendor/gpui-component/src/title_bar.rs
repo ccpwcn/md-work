@@ -1,7 +1,8 @@
 use std::rc::Rc;
 
 use crate::{
-    ActiveTheme, Icon, IconName, InteractiveElementExt as _, Sizable as _, StyledExt, h_flex,
+    ActiveTheme, GlobalState, Icon, IconName, InteractiveElementExt as _, Sizable as _,
+    StyledExt, h_flex,
 };
 use gpui::{
     AnyElement, App, Background, ClickEvent, Context, Decorations, Hsla, InteractiveElement,
@@ -357,7 +358,10 @@ impl RenderOnce for TitleBar {
                 }))
                 .on_mouse_down(
                     MouseButton::Left,
-                    window.listener_for(&state, |state, _, _, _| {
+                    window.listener_for(&state, |state, _, _, cx| {
+                        // 按在标题栏上不是开始文本选择：否则拖进下方预览区时
+                        // 窗口级选区会把标题栏到指针之间整段内容选中。
+                        GlobalState::suppress_text_selection(cx);
                         state.should_move = true;
                     }),
                 )

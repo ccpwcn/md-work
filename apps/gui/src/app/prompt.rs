@@ -93,6 +93,10 @@ impl AppShell {
             self.open_path(&path, window, cx);
             return;
         };
+        if doc.read(cx).is_readonly() {
+            self.notify_warning(t!("recovery.readonly").to_string(), cx);
+            return;
+        }
         let disk_changed = snapshot
             .base_sha256
             .as_deref()
@@ -203,8 +207,9 @@ impl AppShell {
             self.notify_warning(t!("encoding.no_doc").to_string(), cx);
             return;
         };
-        if doc.read(cx).official.is_some() {
-            self.warn_official_readonly(cx);
+        if doc.read(cx).is_readonly() {
+            let official = doc.read(cx).official.is_some();
+            self.warn_doc_readonly(official, cx);
             return;
         }
         doc.update(cx, |doc, cx| doc.save_as_encoding(encoding, bom, eol, cx));

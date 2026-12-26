@@ -35,7 +35,9 @@ gpui_kit::actions!(
         InsertLink,
         PastePlain,
         CopyPreview,
-        RecoverUi
+        RecoverUi,
+        FindInNote,
+        ReplaceInNote
     ]
 );
 
@@ -119,8 +121,14 @@ fn main() {
                 KeyBinding::new("ctrl-i", ToggleItalic, None),
                 KeyBinding::new("ctrl-k", InsertLink, None),
                 KeyBinding::new("ctrl-shift-v", PastePlain, None),
+                // 编辑区替换：Ctrl+F 仍是查找，Ctrl+R 打开同一查找栏并展开替换行。
+                KeyBinding::new("ctrl-r", ReplaceInNote, None),
                 KeyBinding::new("ctrl-c", CopyPreview, None),
                 KeyBinding::new("ctrl-alt-r", RecoverUi, None),
+                // Shift+PageUp/PageDown 没有内置处理；在根节点接管后交给
+                // 编辑区连续扩展选区（见 `select_editor_page`）。
+                KeyBinding::new("shift-pageup", gpui_kit::base::actions::SelectPageUp, None),
+                KeyBinding::new("shift-pagedown", gpui_kit::base::actions::SelectPageDown, None),
             ]);
 
             let mut startup = Some(startup);

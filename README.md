@@ -9,7 +9,7 @@
 
 ## 一、项目简介
 
-**当前版本：1.3.8**。Windows 优先的纯 Rust Markdown 笔记本——为 AI 时代的笔记与文档工作流而生。
+**当前版本：1.3.9**。Windows 优先的纯 Rust Markdown 笔记本——为 AI 时代的笔记与文档工作流而生。
 
 版本号以根目录 `Cargo.toml` 的 `[workspace.package].version` 为唯一来源；各 crate、CLI `--version`、设置页、Windows 资源 VERSIONINFO、NSIS 安装包与标签 `v*` 均与之对齐。镜像仓库：[Gitee](https://gitee.com/ccpwcn/md-work)。
 
@@ -73,13 +73,13 @@
 
 | 产物 | 说明 |
 | --- | --- |
-| `md-work-1.3.8-setup.exe` | NSIS 安装包（推荐） |
-| `md-work-1.3.8-win64.zip` | 便携版，解压即用 |
+| `md-work-1.3.9-setup.exe` | NSIS 安装包（推荐） |
+| `md-work-1.3.9-win64.zip` | 便携版，解压即用 |
 
 ### 安装
 
 - **安装包**：双击 `md-work-*-setup.exe`，按提示选择工作区（默认 `我的文档\md-work`）。安装到当前用户目录，**不需要管理员权限**，不写 HKLM，也不会静默抢走 `.md` 的默认打开方式。
-- **静默安装**：`md-work-1.3.8-setup.exe /S`（不弹页面，使用默认工作区）。
+- **静默安装**：`md-work-1.3.9-setup.exe /S`（不弹页面，使用默认工作区）。
 - **便携版**：解压 zip 后直接运行 `md-work.exe`。
 
 安装目录（按用户）：`%LOCALAPPDATA%\Programs\md-work`。
@@ -97,7 +97,7 @@
 | --- | --- |
 | `Ctrl+S` | 保存当前笔记 |
 | `Ctrl+N` | 新建笔记 |
-| `Ctrl+F` / `Ctrl+H` | 查找 / 替换 |
+| `Ctrl+F` / `Ctrl+H` / `Ctrl+R` | 查找 / 替换 |
 | `Ctrl+T` | 切换编辑 / 预览 |
 | `Ctrl+Shift+P` | 命令面板 |
 | `Ctrl+B` / `Ctrl+I` | 加粗 / 斜体 |
@@ -117,7 +117,8 @@
 
 - **工作区**：工作区是磁盘上的一个普通文件夹，里面可以建多个笔记本。标题栏左上角的下拉框可随时切换工作区、选择任意文件夹（也可以导入之前导出的笔记本 zip）；下次启动自动打开上次的工作区、笔记本与笔记。可在「设置 → 工作区」给工作区起别名，磁盘上的文件夹名保持不变。切换工作区不会移动或删除文件。
 - **笔记本**：普通文件夹即笔记本，支持多笔记本、树形目录、新建文件夹/笔记、重命名、移动、回收站。
-- **编辑器**：Markdown 语法高亮、软换行、查找/替换（`Ctrl+F` / `Ctrl+H`）、预览（`Ctrl+T`）、大纲、字数/词数统计、选区统计。
+- **编辑器**：Markdown 语法高亮、软换行、查找/替换（`Ctrl+F` / `Ctrl+H` / `Ctrl+R`，编辑器右键菜单同样提供查找与替换）、`Shift+PageUp` / `Shift+PageDown` 按页扩展选区、预览（`Ctrl+T`）、大纲、字数/词数统计、选区统计。
+- **只读与视图记忆**：每篇笔记可单独切换为只读（标题栏锁形按钮），只读状态与编辑/预览模式随会话保存在本机配置中；只读笔记仍可预览、查找、复制、打印和导出，但不能修改或保存。
 - **预览代码块**：按语言做语法高亮，可逐块复制；长行可切换换行/横向滚动。
 - **外部文件**：可直接打开工作区外的 `.md`，在标签栏一键“存入笔记本”（重名自动加序号，原文件不变）。
 - **搜索**：跨笔记全文搜索，可选区分大小写、正则、按文件名；结果跳转到对应行。
@@ -133,6 +134,7 @@
 - **MCP**：stdio 与 Streamable HTTP（仅 `127.0.0.1`），令牌默认可选（本机连接无需令牌）；需要细粒度授权时可开启「必须携带令牌」，DPAPI 加密令牌，按笔记本/笔记的 ACL、glob 允许/拒绝与四级权限树限制，审计 JSONL 不记录笔记正文。
 - **单实例**：二次启动会把文件路径转发给已运行实例；不静默修改 Windows `.md` 默认应用。
 - **通知中心**：标题栏铃铛显示未读数，普通消息、警告与错误按主题色区分，可全部已读或清空。
+- **版本检查与自更新**：设置 → 关于可手动检查 GitHub 最新 Release（启动时也会静默检查一次），发现新版本可一键下载安装包并校验 SHA-256 后启动安装；便携版或开发态会提示前往发布页手动更新。
 
 ### 目录与配置
 
@@ -220,8 +222,8 @@ cargo test --workspace
 
 ```powershell
 cargo run -p xtask -- icon        # 由 SVG 生成软件图标和安装包图标
-cargo run -p xtask -- package     # release 构建 → dist/md-work-1.3.8-win64/ 与 .zip
-cargo run -p xtask -- installer   # 调用 makensis 生成 dist/md-work-1.3.8-setup.exe
+cargo run -p xtask -- package     # release 构建 → dist/md-work-1.3.9-win64/ 与 .zip
+cargo run -p xtask -- installer   # 调用 makensis 生成 dist/md-work-1.3.9-setup.exe
 ```
 
 `installer` 需要 [NSIS 3](https://nsis.sourceforge.io/)（`makensis` 在 PATH、`NSIS_HOME`、`E:\apps\nsis` 或默认 Program Files 目录）。安装脚本位于 `packaging/nsis/md-work.nsi`，按用户安装、HKCU 卸载信息、卸载时保留笔记与设置。安装程序包含「选择工作区」页面（默认 `我的文档\md-work`），首次安装时把所选文件夹写入 `HKCU\Software\md-work\WorkspaceRoot`；应用只在 `config\runtime.toml`（以及旧版 `config.json`）尚无工作区时采用该值，随后写回完整配置，升级不会覆盖现有设置。支持 `/S` 静默安装（不弹页面，直接使用默认工作区）。
@@ -237,7 +239,7 @@ GitHub Actions 与 Gitee Go 的流水线配置、Gitee 自建 Windows 主机组�
 - 不含 Mermaid / PlantUML / Graphviz 图表渲染。
 - 不含 AI 助手（仅保留 `AiProvider` 扩展点）。
 - 不含标签、云同步、多窗口。
-- 不含使用统计遥测与自动更新；崩溃上报默认关闭，仅在配置令牌后向 Gitee 提交崩溃栈。
+- 不含使用统计遥测；自动更新仅通过 GitHub Release 检查与下载安装包（不静默后台安装）；崩溃上报默认关闭，仅在配置令牌后向 Gitee 提交崩溃栈。
 - 预览与导出中的代码块暂不带行号（Typst 0.15 的 `raw` 不支持行号）。
 - 未启用 Windows 长路径（>260 字符）支持：gpui 预编译库自带 manifest，无法再注入 `longPathAware`。
 

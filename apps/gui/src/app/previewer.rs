@@ -30,6 +30,8 @@ impl AppShell {
             let (line, column) = doc.read(cx).cursor(cx);
             doc.update(cx, |doc, cx| doc.set_cursor(line, column, window, cx));
         }
+        // 编辑/预览选择按笔记持久化；只读笔记也允许切换查看方式。
+        self.persist_session(cx);
         // 焦点在下一帧按当前模式落到预览根或编辑器；否则预览态没有
         // 可命中的焦点链，Ctrl+C 等动作不会被分发。
         self.request_editor_focus(cx);
@@ -49,6 +51,10 @@ impl AppShell {
         let Some(doc) = self.active_doc_entity().cloned() else {
             return;
         };
+        if doc.read(cx).is_readonly() {
+            self.warn_note_readonly(cx);
+            return;
+        }
         let selection = doc.read(cx).editor.read(cx).selected_value().to_string();
         let (text, caret_back) = if selection.is_empty() {
             (format!("{prefix}{suffix}"), suffix.chars().count() as u32)

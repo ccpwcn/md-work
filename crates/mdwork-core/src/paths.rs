@@ -32,14 +32,23 @@ pub fn default_workspace_root() -> Result<PathBuf> {
     Ok(documents_dir()?.join(WORKSPACE_DIR_NAME))
 }
 
-pub fn app_data_dir() -> PathBuf {
+fn local_appdata_root() -> PathBuf {
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        return PathBuf::from(local).join("md-work");
+        return PathBuf::from(local);
     }
     if let Some(home) = std::env::var_os("USERPROFILE") {
-        return PathBuf::from(home).join("AppData/Local/md-work");
+        return PathBuf::from(home).join("AppData/Local");
     }
-    PathBuf::from(".md-work")
+    PathBuf::from(".")
+}
+
+pub fn app_data_dir() -> PathBuf {
+    local_appdata_root().join("md-work")
+}
+
+/// 按用户安装目录：`%LOCALAPPDATA%\Programs\md-work`（与 NSIS 安装脚本一致）。
+pub fn install_dir() -> PathBuf {
+    local_appdata_root().join("Programs").join("md-work")
 }
 
 pub fn config_dir() -> PathBuf {

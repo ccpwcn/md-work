@@ -38,6 +38,24 @@ editor.empty:
 editor.no_notebook:
   en: "Create a notebook to get started."
   zh-CN: "创建一个笔记本开始使用。"
+editor.menu.find:
+  en: "Find"
+  zh-CN: "查找"
+editor.menu.replace:
+  en: "Replace"
+  zh-CN: "替换"
+editor.menu.cut:
+  en: "Cut"
+  zh-CN: "剪切"
+editor.menu.copy:
+  en: "Copy"
+  zh-CN: "复制"
+editor.menu.paste:
+  en: "Paste"
+  zh-CN: "粘贴"
+editor.menu.select_all:
+  en: "Select All"
+  zh-CN: "全选"
 status.lines:
   en: "%{count} lines"
   zh-CN: "%{count} 行"
@@ -77,6 +95,21 @@ status.mode.edit:
 status.mode.preview:
   en: "Preview"
   zh-CN: "预览"
+status.readonly:
+  en: "Read-only"
+  zh-CN: "只读"
+readonly.locked:
+  en: "This note is read-only. Turn off read-only mode before editing."
+  zh-CN: "这篇笔记处于只读模式，请先关闭只读模式再编辑。"
+readonly.enable:
+  en: "Turn on read-only mode"
+  zh-CN: "开启只读模式"
+readonly.disable:
+  en: "Turn off read-only mode"
+  zh-CN: "关闭只读模式"
+readonly.no_doc:
+  en: "Read-only mode (open a note first)"
+  zh-CN: "只读模式（请先打开一篇笔记）"
 status.mcp.on:
   en: "MCP :%{port}"
   zh-CN: "MCP :%{port}"
@@ -203,6 +236,96 @@ settings.about.github_hint:
 settings.about.github_open:
   en: "Open in browser"
   zh-CN: "在浏览器中打开"
+settings.about.update:
+  en: "Version update"
+  zh-CN: "版本更新"
+settings.about.update_hint:
+  en: "Check the latest stable release on GitHub. Installed builds can download, verify and install it here."
+  zh-CN: "检查 GitHub 上的最新正式版本；安装版可在此下载、校验并一键安装更新。"
+update.check:
+  en: "Check for updates"
+  zh-CN: "检查更新"
+update.checking:
+  en: "Checking..."
+  zh-CN: "正在检查…"
+update.recheck:
+  en: "Check again"
+  zh-CN: "重新检查"
+update.status.idle:
+  en: "Current version v%{version}. Click Check for updates to query the latest stable release."
+  zh-CN: "当前版本 v%{version}，点击「检查更新」获取 GitHub 上的最新正式版本。"
+update.status.checking:
+  en: "Checking GitHub for the latest stable release..."
+  zh-CN: "正在从 GitHub 检查最新正式版本…"
+update.status.uptodate:
+  en: "You are up to date (v%{version})."
+  zh-CN: "已是最新版本（v%{version}）。"
+update.status.available:
+  en: "New version v%{version} is available (current v%{current})."
+  zh-CN: "发现新版本 v%{version}（当前 v%{current}）。"
+update.status.downloading:
+  en: "Downloading v%{version}: %{done} / %{total}"
+  zh-CN: "正在下载 v%{version}：%{done} / %{total}"
+update.status.downloading_unknown:
+  en: "Downloading v%{version}: %{done}"
+  zh-CN: "正在下载 v%{version}：%{done}"
+update.status.ready:
+  en: "v%{version} installer downloaded and verified."
+  zh-CN: "v%{version} 安装包已下载并通过校验。"
+update.status.installing:
+  en: "Saving notes and starting the v%{version} installer. The app will restart shortly..."
+  zh-CN: "正在保存笔记并启动 v%{version} 安装程序，应用即将重启…"
+update.view_release:
+  en: "View release notes"
+  zh-CN: "查看发布说明"
+update.notes_truncated:
+  en: "… Release notes truncated; open the release page for the full text."
+  zh-CN: "…… 发布说明已截断，完整内容请查看发布页。"
+update.download_install:
+  en: "Download and install"
+  zh-CN: "下载并安装"
+update.open_release:
+  en: "Open release page"
+  zh-CN: "前往发布页下载"
+update.cancel_download:
+  en: "Cancel download"
+  zh-CN: "取消下载"
+update.discard:
+  en: "Later"
+  zh-CN: "暂不安装"
+update.install_now:
+  en: "Install and restart"
+  zh-CN: "立即安装并重启"
+update.retry_download:
+  en: "Retry download"
+  zh-CN: "重新下载"
+update.ready_hint:
+  en: "Click Install and restart. Open notes are saved first, then the silent installer replaces the program and reopens the app."
+  zh-CN: "点击「立即安装并重启」会先保存已打开的笔记，再由静默安装包替换程序并重新启动墨笺。"
+update.portable_hint:
+  en: "This is a portable or development build, so one-click installation is unavailable. Open the release page to download the installer."
+  zh-CN: "当前为便携版或开发版本，无法一键安装更新；请前往发布页下载安装包。"
+update.no_installer_hint:
+  en: "This release has no installer asset; open the release page to download manually."
+  zh-CN: "该版本没有可用的安装包资源，请前往发布页手动下载。"
+update.no_installer_asset:
+  en: "No installer asset is available for this release."
+  zh-CN: "该版本没有可用的安装包资源。"
+update.save_timeout:
+  en: "Some notes could not be saved in time, so the update was cancelled. Save them and try again."
+  zh-CN: "有笔记未能及时保存，已取消更新；请手动保存后重试。"
+update.notice_available:
+  en: "New version v%{version} is available. Open Settings → About to update."
+  zh-CN: "发现新版本 v%{version}，可在 设置 → 关于 中查看并更新。"
+update.notice_uptodate:
+  en: "You are already using the latest version."
+  zh-CN: "当前已是最新版本。"
+update.notice_downloaded:
+  en: "Update installer downloaded and verified. Click Install and restart when ready."
+  zh-CN: "更新安装包已下载并通过校验，准备好后点击「立即安装并重启」。"
+update.notice_installing:
+  en: "Starting the update installer; the app will restart automatically."
+  zh-CN: "正在启动更新安装程序，应用将自动重启。"
 settings.about.runtime:
   en: "Runtime information"
   zh-CN: "运行时信息"
@@ -1709,6 +1832,9 @@ recovery.restored:
 recovery.disk_changed:
   en: "Snapshot restored, but the file changed on disk since then. Review before saving."
   zh-CN: "快照已恢复，但磁盘上的文件在此期间被修改过，请核对后再保存。"
+recovery.readonly:
+  en: "This note is read-only, so the recovery snapshot cannot be restored into it. Turn off read-only mode first."
+  zh-CN: "这篇笔记处于只读模式，无法恢复快照，请先关闭只读模式。"
 recovery.age_now:
   en: "just now"
   zh-CN: "刚刚"

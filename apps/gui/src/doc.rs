@@ -55,6 +55,9 @@ pub struct Doc {
     pub conflict: Option<DiskConflict>,
     /// 编辑/预览模式属于当前标签，而不是整个窗口。
     pub preview_mode: bool,
+    /// 用户为这篇笔记打开的只读模式：仍可切换预览/编辑、查找和复制，
+    /// 但任何写入正文或保存到磁盘的路径都会被拒绝。
+    pub readonly: bool,
     /// 非 `None` 表示这是随安装包发布的官方说明文档：强制预览只读，
     /// 正文来自编译期内置副本，任何保存/编辑路径都会被拒绝。
     pub official: Option<OfficialDocKind>,
@@ -106,7 +109,7 @@ impl Doc {
         }
 
         cx.subscribe(&editor, |this, _, event: &InputEvent, cx| {
-            if this.official.is_some() || !matches!(event, InputEvent::Change) {
+            if this.is_readonly() || !matches!(event, InputEvent::Change) {
                 return;
             }
             this.dirty = true;
@@ -137,6 +140,7 @@ impl Doc {
             error: None,
             conflict: None,
             preview_mode: official.is_some(),
+            readonly: false,
             official,
             base_hash,
             autosave: official.is_none() && autosave,
@@ -211,10 +215,31 @@ impl Doc {
         });
     }
 
+    /// 官方说明文档与用户开启只读模式的笔记都不可修改或保存。
+    pub fn is_readonly(&self) -> bool {
+        self.official.is_some() || self.readonly
+    }
+
+    /// 切换用户只读模式；官方说明文档始终保持只读，不能被解锁。
+    pub fn set_readonly(&mut self, readonly: bool, cx: &mut Context<Self>) {
+        if self.official.is_some() || self.readonly == readonly {
+            return;
+        }
+        self.readonly = readonly;
+        self.editor
+            .update(cx, |editor, cx| editor.set_readonly(readonly, cx));
+        if readonly {
+            self.autosave = false;
+            // 不清理 `save_again`：锁定时可能还有上一轮保存正在进行，
+            // 锁定前已敲入的内容要在 `finish_save` 里强制冲刷完。
+        }
+        cx.notify();
+    }
+
     /// Inserts text at the caret (replacing a selection) and marks the doc
     /// dirty through the editor's change event.
     pub fn insert_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.official.is_some() {
+        if self.is_readonly() {
             return;
         }
         self.editor.update(cx, |editor, cx| {
@@ -277,10 +302,7 @@ impl Doc {
     /// Re-enables saving and flushes anything typed while the hold was active.
     pub fn release_saves(&mut self, cx: &mut Context<Self>) {
         self.save_hold = false;
-        if self.save_again {
-            self.save_again = false;
-            self.request_save(cx);
-        }
+        self.flush_pending_save(cx);
     }
 
     pub fn save_now(&mut self, cx: &mut Context<Self>) {
@@ -290,10 +312,25 @@ impl Doc {
 
     fn request_save(&mut self, cx: &mut Context<Self>) {
         // 官方发布文档永不落盘：既不能写坏安装包里的只读文件，
-        // 也不能把内置权威正文另存到用户目录冒充官方版本。
-        if self.official.is_some() {
+        // 也不能把内置权威正文另存到用户目录冒充官方版本；
+        // 用户开启只读模式后同样禁止写入磁盘。
+        if self.is_readonly() {
             return;
         }
+        self.start_save(cx);
+    }
+
+    /// 锁定只读或重命名期间已经排队的保存仍须写完：这些正文是在锁定前
+    /// 产生的，允许绕过只读拦截冲刷到磁盘。
+    fn flush_pending_save(&mut self, cx: &mut Context<Self>) {
+        if !self.save_again {
+            return;
+        }
+        self.save_again = false;
+        self.start_save(cx);
+    }
+
+    fn start_save(&mut self, cx: &mut Context<Self>) {
         if self.save_hold {
             self.save_again = true;
             return;
@@ -382,10 +419,7 @@ impl Doc {
                 cx.emit(DocEvent::SaveFailed { error });
             }
         }
-        if self.save_again {
-            self.save_again = false;
-            self.request_save(cx);
-        }
+        self.flush_pending_save(cx);
         cx.notify();
     }
 
@@ -398,6 +432,8 @@ impl Doc {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // 用户只读笔记仍可跟随磁盘内容刷新（只是禁止编辑和保存）；
+        // 官方说明文档始终使用内置正文，不能被磁盘副本覆盖。
         if self.official.is_some() {
             return;
         }
@@ -444,7 +480,7 @@ impl Doc {
         eol: Eol,
         cx: &mut Context<Self>,
     ) {
-        if self.official.is_some() {
+        if self.is_readonly() {
             return;
         }
         self.encoding = encoding;
@@ -464,7 +500,7 @@ impl Doc {
     /// Swaps the whole buffer for `text`, e.g. when restoring a crash snapshot.
     /// The doc is left dirty so the user reviews and saves it explicitly.
     pub fn replace_all(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.official.is_some() {
+        if self.is_readonly() {
             return;
         }
         self.editor
@@ -478,7 +514,7 @@ impl Doc {
     }
 
     pub fn set_autosave(&mut self, autosave: bool, cx: &mut Context<Self>) {
-        if self.official.is_some() {
+        if self.is_readonly() {
             self.autosave = false;
             return;
         }

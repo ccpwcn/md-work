@@ -21,6 +21,7 @@ pub mod search;
 pub mod text;
 pub mod theme_ext;
 pub mod toml_io;
+pub mod update;
 pub mod watch;
 pub mod workspace;
 pub mod workspace_registry;

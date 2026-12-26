@@ -2,16 +2,70 @@ use super::previewer::PreviewCopyKind;
 use super::util::*;
 use super::*;
 use crate::print::{self, PrintResult};
-use gpui_kit::component::input::{Redo, Undo};
+use gpui_kit::base::actions::{SelectDown, SelectUp};
+use gpui_kit::component::input::{EditorState, Redo, Undo};
+
+/// 把 Shift+PageUp/PageDown 的翻页选区落到编辑器：gpui-base 只注册了
+/// 不带 Shift 的翻页动作，也没有翻页选区动作的处理函数。这里把一页的
+/// 行数换算成连续派发的 `SelectUp`/`SelectDown`，沿用编辑器自身的选区
+/// 逻辑，保持选区方向与列锚点。
+pub(super) fn select_editor_page(
+    editor: &Entity<EditorState>,
+    down: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let (focused, pages) = {
+        let state = editor.read(cx);
+        let focused = state.focus_handle(cx).is_focused(window);
+        let Some(line_height) = state.line_height() else {
+            return;
+        };
+        let bounds = state.input_bounds();
+        let pages = ((bounds.size.height / line_height).floor() as usize).max(1);
+        (focused, pages)
+    };
+    if !focused {
+        return;
+    }
+    if down {
+        for _ in 0..pages {
+            window.dispatch_action(Box::new(SelectDown), cx);
+        }
+    } else {
+        for _ in 0..pages {
+            window.dispatch_action(Box::new(SelectUp), cx);
+        }
+    }
+}
 
 impl AppShell {
+    pub(super) fn select_page(
+        &mut self,
+        down: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_preview_mode(cx) {
+            return;
+        }
+        let Some(doc) = self.active_doc_entity().cloned() else {
+            return;
+        };
+        let editor = doc.read(cx).editor.clone();
+        select_editor_page(&editor, down, window, cx);
+    }
+
     pub(super) fn render_doc_toolbar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let index = self.active_doc?;
         let doc = self.docs.get(index)?.clone();
         let is_external = doc.read(cx).notebook_id.is_none();
         let is_official = doc.read(cx).official.is_some();
+        let readonly = doc.read(cx).is_readonly();
         let preview = self.is_preview_mode(cx);
-        let editing = !preview;
+        // 只读笔记仍可预览、查找与复制，但所有会改写正文的格式按钮都禁用。
+        let editing = !preview && !readonly;
+        let can_search = !preview;
         let border = cx.theme().border;
         let shell = cx.entity();
         let mode_tip = if is_official {
@@ -293,7 +347,7 @@ impl AppShell {
                     .compact()
                     .icon(IconName::Search)
                     .tooltip(t!("toolbar.find").to_string())
-                    .disabled(!editing)
+                    .disabled(!can_search)
                     .on_click(cx.listener(|this, _, window, cx| this.open_doc_search(window, cx))),
             )
             .child(
@@ -380,6 +434,9 @@ impl AppShell {
         let Some(doc) = self.active_doc_entity().cloned() else {
             return;
         };
+        if doc.read(cx).is_readonly() {
+            return;
+        }
         let handle = doc.read(cx).editor.read(cx).focus_handle(cx).clone();
         window.focus(&handle, cx);
         window.dispatch_action(action, cx);
@@ -387,17 +444,28 @@ impl AppShell {
     }
 
     pub(super) fn open_doc_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_editor_search(false, window, cx);
+    }
+
+    /// 打开页内查找/替换栏；只读笔记允许查找，但不会进入改写正文的替换模式。
+    pub(super) fn open_editor_search(
+        &mut self,
+        replace: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_preview_mode(cx) {
             return;
         }
         let Some(doc) = self.active_doc_entity().cloned() else {
             return;
         };
+        let replace = replace && !doc.read(cx).is_readonly();
         doc.update(cx, |doc, cx| {
             let handle = doc.editor.read(cx).focus_handle(cx).clone();
             window.focus(&handle, cx);
             doc.editor.update(cx, |editor, cx| {
-                editor.open_search(false, cx);
+                editor.open_search(replace, cx);
             });
         });
         cx.notify();
@@ -410,6 +478,10 @@ impl AppShell {
         let Some(doc) = self.active_doc_entity().cloned() else {
             return;
         };
+        if doc.read(cx).is_readonly() {
+            self.warn_note_readonly(cx);
+            return;
+        }
         let (notebook_root, note_path) = {
             let d = doc.read(cx);
             let root = d.notebook_id.and_then(|id| {
@@ -466,6 +538,10 @@ impl AppShell {
         let Some(doc) = self.active_doc_entity().cloned() else {
             return;
         };
+        if doc.read(cx).is_readonly() {
+            self.warn_note_readonly(cx);
+            return;
+        }
         doc.update(cx, |doc, cx| doc.insert_text(text, window, cx));
         cx.notify();
     }
@@ -518,6 +594,10 @@ impl AppShell {
         let Some(doc) = self.active_doc_entity().cloned() else {
             return;
         };
+        if doc.read(cx).is_readonly() {
+            self.warn_note_readonly(cx);
+            return;
+        }
         let (text, line, column) = {
             let d = doc.read(cx);
             let (line, column) = d.cursor(cx);
@@ -751,4 +831,99 @@ fn strip_heading_prefix(line: &str) -> &str {
     }
     let rest = &trimmed[i..];
     rest.strip_prefix(' ').unwrap_or(rest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::select_editor_page;
+    use gpui_kit::base::actions::{SelectPageDown, SelectPageUp};
+    use gpui_kit::base::input::Position;
+    use gpui_kit::component::input::{Editor, EditorState};
+    use gpui_kit::{
+        AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+        KeyBinding, ParentElement as _, Render, Styled as _, TestAppContext, Window, div,
+    };
+
+    fn sample_text() -> String {
+        (0..200).map(|n| format!("line {n}\n")).collect()
+    }
+
+    struct PageSelectHarness {
+        editor: Entity<EditorState>,
+    }
+
+    impl Render for PageSelectHarness {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let down_editor = self.editor.clone();
+            let up_editor = self.editor.clone();
+            div()
+                .size_full()
+                .on_action(cx.listener(move |_, _: &SelectPageDown, window, cx| {
+                    select_editor_page(&down_editor, true, window, cx);
+                }))
+                .on_action(cx.listener(move |_, _: &SelectPageUp, window, cx| {
+                    select_editor_page(&up_editor, false, window, cx);
+                }))
+                .child(Editor::new(&self.editor).h_full().w_full())
+        }
+    }
+
+    #[gpui::test]
+    fn shift_page_keys_extend_selection_by_a_page(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.bind_keys([
+                KeyBinding::new("shift-pagedown", SelectPageDown, None),
+                KeyBinding::new("shift-pageup", SelectPageUp, None),
+            ]);
+        });
+        let mut editor = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let state = cx.new(|cx| {
+                EditorState::new(window, cx)
+                    .soft_wrap(true)
+                    .default_value(sample_text())
+            });
+            editor = Some(state.clone());
+            PageSelectHarness { editor: state }
+        });
+        let editor = editor.unwrap();
+        cx.update(|window, cx| {
+            let handle = editor.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+            let _ = window.draw(cx);
+        });
+
+        cx.simulate_keystrokes("shift-pagedown");
+        let selected_down = cx.read(|cx| editor.read(cx).selected_value().to_string());
+        assert!(
+            selected_down.lines().count() > 2,
+            "Shift+PageDown must select multiple lines, got {:?}",
+            selected_down
+        );
+        assert!(
+            selected_down.starts_with("line 0\n"),
+            "selection must keep the anchor at the starting line, got {:?}",
+            selected_down
+        );
+
+        cx.update(|window, cx| {
+            editor.update(cx, |state, cx| {
+                state.set_cursor_position(Position::new(100, 0), window, cx)
+            });
+            let _ = window.draw(cx);
+        });
+        cx.simulate_keystrokes("shift-pageup");
+        let selected_up = cx.read(|cx| editor.read(cx).selected_value().to_string());
+        assert!(
+            selected_up.lines().count() > 2,
+            "Shift+PageUp must select multiple lines, got {:?}",
+            selected_up
+        );
+        assert!(
+            !selected_up.starts_with("line 0") && selected_up.ends_with("line 99\n"),
+            "selection must extend upward with the anchor at line 100, got {:?}",
+            selected_up
+        );
+    }
 }

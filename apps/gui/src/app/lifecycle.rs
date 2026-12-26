@@ -789,23 +789,162 @@ impl AppShell {
         }
     }
 
+    /// 在同一笔记本内重命名/移动笔记（或文件夹）后，同步会话里保存的
+    /// 预览/只读状态键，让未打开的笔记也保留原状态。
+    pub(super) fn rekey_session_note_paths(
+        &mut self,
+        notebook_id: Uuid,
+        from: &str,
+        to: &str,
+    ) {
+        let prefix = format!("{from}/");
+        for notebook in &mut self.session.notebooks {
+            if notebook.id != notebook_id {
+                continue;
+            }
+            for list in [&mut notebook.preview_notes, &mut notebook.readonly_notes] {
+                for item in list.iter_mut() {
+                    if item == from {
+                        *item = to.to_string();
+                    } else if let Some(rest) = item.strip_prefix(&prefix) {
+                        *item = format!("{to}/{rest}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// 跨笔记本移动后，把源笔记本的预览/只读状态迁移到目标笔记本。
+    pub(super) fn move_session_note_paths(
+        &mut self,
+        source_id: Uuid,
+        from: &str,
+        dest_id: Uuid,
+        to: &str,
+    ) {
+        let prefix = format!("{from}/");
+        let take = |list: &mut Vec<String>| -> Vec<String> {
+            let mut moved = Vec::new();
+            list.retain(|item| {
+                let rekeyed = if item == from {
+                    Some(to.to_string())
+                } else {
+                    item.strip_prefix(&prefix)
+                        .map(|rest| format!("{to}/{rest}"))
+                };
+                if let Some(rekeyed) = rekeyed {
+                    moved.push(rekeyed);
+                    false
+                } else {
+                    true
+                }
+            });
+            moved
+        };
+        let (preview_moved, readonly_moved) = {
+            let Some(source) = self
+                .session
+                .notebooks
+                .iter_mut()
+                .find(|entry| entry.id == source_id)
+            else {
+                return;
+            };
+            (
+                take(&mut source.preview_notes),
+                take(&mut source.readonly_notes),
+            )
+        };
+        let dest = self.session.notebook_mut(&dest_id);
+        for path in preview_moved {
+            dest.preview_notes.retain(|item| item != &path);
+            dest.preview_notes.push(path);
+        }
+        for path in readonly_moved {
+            dest.readonly_notes.retain(|item| item != &path);
+            dest.readonly_notes.push(path);
+        }
+    }
+
+    /// 当前打开的文档在会话里应记录的预览/只读状态。
+    pub(super) fn saved_note_state(&self, request: &OpenRequest) -> (bool, bool) {
+        match request {
+            OpenRequest::Notebook { notebook, rel_path } => {
+                let id = notebook.marker.id;
+                self.session
+                    .notebooks
+                    .iter()
+                    .find(|entry| entry.id == id)
+                    .map(|entry| {
+                        (
+                            entry.preview_notes.iter().any(|path| path == rel_path),
+                            entry.readonly_notes.iter().any(|path| path == rel_path),
+                        )
+                    })
+                    .unwrap_or((false, false))
+            }
+            OpenRequest::External { path } => {
+                let path = path.display().to_string();
+                (
+                    self.session
+                        .external_preview_notes
+                        .iter()
+                        .any(|item| item == &path),
+                    self.session
+                        .external_readonly_notes
+                        .iter()
+                        .any(|item| item == &path),
+                )
+            }
+            OpenRequest::Official { .. } => (true, false),
+        }
+    }
+
     pub(super) fn persist_session(&mut self, cx: &App) {
+        fn set_flag(list: &mut Vec<String>, key: &str, enabled: bool) {
+            let present = list.iter().any(|item| item == key);
+            if enabled && !present {
+                list.push(key.to_string());
+            } else if !enabled && present {
+                list.retain(|item| item != key);
+            }
+        }
+
+        let prior = self.session.clone();
         let mut session = Session {
             active_notebook: self.active_notebook,
-            recent_notes: self.session.recent_notes.clone(),
+            recent_notes: prior.recent_notes.clone(),
             ..Default::default()
         };
 
         for entry in &self.notebooks {
             let id = entry.notebook.marker.id;
+            let notebook = &entry.notebook;
+            let prior_entry = prior.notebook(&id);
             let mut saved = NotebookSession {
                 id,
+                // 已关闭但仍在磁盘上的笔记沿用之前记录的预览/只读状态；
+                // 已删除的条目在这里自然剔除。
+                preview_notes: prior_entry
+                    .map(|entry| entry.preview_notes.clone())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|rel| notebook.note_path(rel).is_ok_and(|path| path.is_file()))
+                    .collect(),
+                readonly_notes: prior_entry
+                    .map(|entry| entry.readonly_notes.clone())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|rel| notebook.note_path(rel).is_ok_and(|path| path.is_file()))
+                    .collect(),
                 ..Default::default()
             };
             for doc in &self.docs {
                 let doc = doc.read(cx);
-                if doc.notebook_id == Some(id) {
+                if doc.notebook_id == Some(id) && doc.official.is_none() {
                     saved.open_notes.push(doc.rel_path.clone());
+                    set_flag(&mut saved.preview_notes, &doc.rel_path, doc.preview_mode);
+                    set_flag(&mut saved.readonly_notes, &doc.rel_path, doc.readonly);
                     let (line, column) = doc.cursor(cx);
                     saved
                         .cursors
@@ -816,12 +955,27 @@ impl AppShell {
                 && let Some(doc) = self.docs.get(index)
             {
                 let doc = doc.read(cx);
-                if doc.notebook_id == Some(id) {
+                if doc.notebook_id == Some(id) && doc.official.is_none() {
                     saved.active_note = Some(doc.rel_path.clone());
                 }
             }
             session.notebooks.push(saved);
         }
+
+        let valid_external = |path: &String| {
+            let path_buf = PathBuf::from(path);
+            path_buf.is_file() && crate::official_docs::kind_for_path(&path_buf).is_none()
+        };
+        session.external_preview_notes = prior
+            .external_preview_notes
+            .into_iter()
+            .filter(valid_external)
+            .collect();
+        session.external_readonly_notes = prior
+            .external_readonly_notes
+            .into_iter()
+            .filter(valid_external)
+            .collect();
 
         for doc in &self.docs {
             let doc = doc.read(cx);
@@ -829,6 +983,8 @@ impl AppShell {
             // 决定是否自动打开，而不是被当作普通外部文档恢复成编辑态。
             if doc.notebook_id.is_none() && doc.official.is_none() {
                 let path = doc.path.display().to_string();
+                set_flag(&mut session.external_preview_notes, &path, doc.preview_mode);
+                set_flag(&mut session.external_readonly_notes, &path, doc.readonly);
                 let (line, column) = doc.cursor(cx);
                 session
                     .external_cursors

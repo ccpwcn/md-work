@@ -1363,7 +1363,8 @@ impl AppShell {
         )
     }
 
-    /// 「关于」页：居中的应用图标，下面依次是版本、许可协议、仓库入口（含欢迎文档）与运行时信息。
+    /// 「关于」页：居中的应用图标，下面依次是版本、许可协议、仓库入口（含欢迎文档）、
+    /// 版本更新与运行时信息。
     pub(super) fn render_settings_about(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = SettingsPalette::new(cx);
         let show_license = self
@@ -1631,9 +1632,11 @@ impl AppShell {
             p,
         );
 
+        let update_card = self.render_update_card(cx);
+
         settings_body(
             "settings-about-body",
-            vec![hero, license_card, github_card, runtime_card],
+            vec![hero, license_card, github_card, update_card, runtime_card],
         )
     }
 

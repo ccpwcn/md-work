@@ -52,6 +52,7 @@ use crate::{disk, preview, theme};
 
 mod bookmarks;
 mod documents;
+mod editor_menu;
 mod export;
 mod files;
 mod image_settings;
@@ -71,6 +72,7 @@ mod sidebar_tree;
 mod theme_ext;
 mod toolbar;
 mod tree_drag;
+mod update;
 mod util;
 mod window_place;
 mod workspace;
@@ -767,6 +769,10 @@ pub struct AppShell {
     fonts_loading: bool,
     font_list_scroll: UniformListScrollHandle,
     mcp_settings: Option<McpSettingsDialog>,
+    /// GitHub Release 版本检查与安装版自更新状态。
+    update: update::UpdateState,
+    update_generation: u64,
+    update_cancel: Arc<AtomicBool>,
     settings: Option<SettingsDialog>,
     prompt: Option<PromptDialog>,
     move_picker: Option<MovePickerDialog>,
@@ -1193,6 +1199,9 @@ impl AppShell {
             fonts_loading: false,
             font_list_scroll: UniformListScrollHandle::new(),
             mcp_settings: None,
+            update: update::UpdateState::new(),
+            update_generation: 0,
+            update_cancel: Arc::new(AtomicBool::new(false)),
             settings: None,
             prompt: None,
             move_picker: None,
@@ -1265,6 +1274,7 @@ impl AppShell {
         this.start_initialization(root, root_exists, cx);
         this.start_theme_watcher(cx);
         this.spawn_poller(cx);
+        this.auto_check_update(cx);
 
         if mcp_enabled {
             this.mcp_live = this.mcp.start(
@@ -1403,6 +1413,18 @@ impl Render for AppShell {
                 }
                 this.save_active(cx)
             }))
+            .on_action(cx.listener(|this, _: &crate::FindInNote, window, cx| {
+                if this.palette.is_some() || this.prompt.is_some() || this.move_picker.is_some() {
+                    return;
+                }
+                this.open_editor_search(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &crate::ReplaceInNote, window, cx| {
+                if this.palette.is_some() || this.prompt.is_some() || this.move_picker.is_some() {
+                    return;
+                }
+                this.open_editor_search(true, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &crate::TogglePreview, window, cx| {
                 if this.palette.is_some() || this.prompt.is_some() || this.move_picker.is_some() {
                     return;
@@ -1454,16 +1476,22 @@ impl Render for AppShell {
                 if this.palette.is_some() || this.prompt.is_some() || this.is_preview_mode(cx) {
                     return;
                 }
+                let Some(doc) = this.active_doc_entity().cloned() else {
+                    return;
+                };
+                if doc.read(cx).is_readonly() {
+                    let official = doc.read(cx).official.is_some();
+                    this.warn_doc_readonly(official, cx);
+                    return;
+                }
                 let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
                     return;
                 };
                 if text.is_empty() {
                     return;
                 }
-                if let Some(doc) = this.active_doc_entity().cloned() {
-                    doc.update(cx, |doc, cx| doc.insert_text(&text, window, cx));
-                    cx.notify();
-                }
+                doc.update(cx, |doc, cx| doc.insert_text(&text, window, cx));
+                cx.notify();
             }))
             .on_action(cx.listener(|this, _: &crate::CopyPreview, window, cx| {
                 // 编辑态（以及弹窗输入框）继续使用平台默认复制；
@@ -1478,6 +1506,16 @@ impl Render for AppShell {
                 }
                 this.copy_preview_selection_shortcut(window, cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &gpui_kit::base::actions::SelectPageUp, window, cx| {
+                    this.select_page(false, window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &gpui_kit::base::actions::SelectPageDown, window, cx| {
+                    this.select_page(true, window, cx);
+                }),
+            )
             .child(gpui_kit::component::TitleBar::new().child(self.render_title(cx)))
             .child(main)
             .child(self.render_status(cx));

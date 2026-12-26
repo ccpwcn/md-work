@@ -1458,6 +1458,9 @@ pub struct NotebookSession {
     pub id: Uuid,
     pub open_notes: Vec<String>,
     pub active_note: Option<String>,
+    /// 以只读或预览模式查看过的笔记；关闭后重新打开仍保持原状态。
+    pub preview_notes: Vec<String>,
+    pub readonly_notes: Vec<String>,
     pub cursors: BTreeMap<String, CursorPos>,
 }
 
@@ -1480,6 +1483,9 @@ pub struct Session {
     /// tables.
     pub external_notes: Vec<String>,
     pub active_external: Option<String>,
+    /// 外部文件按绝对路径记录的预览 / 只读状态。
+    pub external_preview_notes: Vec<String>,
+    pub external_readonly_notes: Vec<String>,
     pub external_cursors: BTreeMap<String, CursorPos>,
     pub notebooks: Vec<NotebookSession>,
     /// 最近浏览的笔记，最新在前；上限由 GUI 侧裁剪。
@@ -1494,6 +1500,8 @@ impl Default for Session {
             notebooks: Vec::new(),
             external_notes: Vec::new(),
             active_external: None,
+            external_preview_notes: Vec::new(),
+            external_readonly_notes: Vec::new(),
             external_cursors: BTreeMap::new(),
             recent_notes: Vec::new(),
         }
@@ -1848,12 +1856,35 @@ mod tests {
         let entry = session.notebook_mut(&id);
         entry.open_notes.push("a.md".to_string());
         entry.active_note = Some("a.md".to_string());
+        entry.preview_notes.push("a.md".to_string());
+        entry.readonly_notes.push("a.md".to_string());
         entry
             .cursors
             .insert("a.md".to_string(), CursorPos { line: 3, column: 4 });
+        session
+            .external_preview_notes
+            .push(r"D:\misc\preview.md".to_string());
+        session
+            .external_readonly_notes
+            .push(r"D:\misc\readonly.md".to_string());
         session.save_to(&path).unwrap();
         let loaded = Session::load_from(&path).unwrap();
         assert_eq!(loaded, session);
+        // 旧版会话没有预览/只读字段，反序列化时必须按默认值补齐。
+        let legacy = fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .filter(|line| {
+                !line.contains("preview_notes") && !line.contains("readonly_notes")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        fs::write(&path, legacy).unwrap();
+        let migrated = Session::load_from(&path).unwrap();
+        assert!(migrated.notebook(&id).unwrap().preview_notes.is_empty());
+        assert!(migrated.notebook(&id).unwrap().readonly_notes.is_empty());
+        assert!(migrated.external_preview_notes.is_empty());
+        assert!(migrated.external_readonly_notes.is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 

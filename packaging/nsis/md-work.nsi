@@ -4,7 +4,7 @@
 ;   cargo run -p xtask -- package
 ;   cargo run -p xtask -- installer
 ; or manually:
-;   makensis /DVERSION=1.3.8 /DDIST=<workspace>\dist\md-work-1.3.8-win64 md-work.nsi
+;   makensis /DVERSION=1.3.9 /DDIST=<workspace>\dist\md-work-1.3.9-win64 md-work.nsi
 ;
 ; Only HKCU is written and nothing is installed machine-wide, so no elevation
 ; is required. The app's own "用墨笺打开" verb (HKCU\Software\Classes) is left
@@ -25,7 +25,7 @@ Var DELETE_USER_DATA
 Var DELETE_USER_DATA_CHECKBOX
 
 !ifndef VERSION
-  !define VERSION "1.3.8"
+  !define VERSION "1.3.9"
 !endif
 !ifndef DIST
   !error "Pass /DDIST=<path to dist\md-work-<ver>-win64>"

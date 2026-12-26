@@ -11,6 +11,23 @@ impl AppShell {
         self.theme_menu = false;
     }
 
+    /// 用户只读笔记被要求编辑或保存时的统一提示。
+    pub(super) fn warn_note_readonly(&mut self, cx: &mut Context<Self>) {
+        self.notify_warning(t!("readonly.locked").to_string(), cx);
+        self.notice_panel = true;
+        self.workspace_menu = false;
+        self.theme_menu = false;
+    }
+
+    /// 按文档来源选择只读提示：官方发布文档与用户只读笔记原因不同。
+    pub(super) fn warn_doc_readonly(&mut self, official: bool, cx: &mut Context<Self>) {
+        if official {
+            self.warn_official_readonly(cx);
+        } else {
+            self.warn_note_readonly(cx);
+        }
+    }
+
     /// 以只读预览模式打开随包发布的官方说明文档。
     ///
     /// 正文来自编译期内置副本；磁盘上的文件只做 SHA-256 校验。打开前再校验

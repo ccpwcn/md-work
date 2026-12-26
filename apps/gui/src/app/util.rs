@@ -437,6 +437,9 @@ pub(super) fn load_workspace_session(root: &Path, allow_legacy: bool) -> Session
 pub(super) fn titlebar_guard(element: impl IntoElement) -> AnyElement {
     div()
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            // 标题栏控件拦下事件后父级标题栏收不到 mousedown，
+            // 这里同样要压制窗口级文本选区启动。
+            gpui_kit::base::GlobalState::suppress_text_selection(cx);
             window.prevent_default();
             cx.stop_propagation();
         })
@@ -645,6 +648,9 @@ pub(super) fn spawn_image_insert(
     window: &mut Window,
     cx: &mut App,
 ) {
+    if doc.read(cx).is_readonly() {
+        return;
+    }
     let doc = doc.downgrade();
     let task = window.spawn(cx, async move |cx| {
         let stored = cx

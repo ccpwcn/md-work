@@ -1,3 +1,4 @@
+use super::editor_menu::build_editor_context_menu;
 use super::previewer::PreviewCopyKind;
 use super::util::*;
 use super::*;
@@ -1418,6 +1419,7 @@ impl AppShell {
         }
 
         let editor = doc.read(cx).editor.clone();
+        let menu_editor = editor.clone();
         let notebook_root = {
             let doc = doc.read(cx);
             doc.notebook_id.and_then(|id| {
@@ -1448,6 +1450,9 @@ impl AppShell {
             .min_h_0()
             .id("editor-drop")
             .on_drop::<ExternalPaths>(move |paths, window, cx| {
+                if drop_doc.read(cx).is_readonly() {
+                    return;
+                }
                 let Some(root) = drop_root.clone() else {
                     return;
                 };
@@ -1475,7 +1480,13 @@ impl AppShell {
                 Editor::new(&editor)
                     .h_full()
                     .w_full()
+                    .context_menu(move |menu, _window, cx| {
+                        build_editor_context_menu(menu, &menu_editor, cx)
+                    })
                     .on_paste(move |item, window, cx| {
+                        if paste_doc.read(cx).is_readonly() {
+                            return false;
+                        }
                         let Some(root) = paste_root.clone() else {
                             return false;
                         };
@@ -1566,6 +1577,8 @@ impl AppShell {
             } else {
                 t!("status.mode.edit").to_string()
             };
+            let readonly_label = (doc.readonly && doc.official.is_none())
+                .then(|| t!("status.readonly").to_string());
             let error_label = doc
                 .error
                 .as_ref()
@@ -1596,6 +1609,7 @@ impl AppShell {
                     group()
                         .child(saved_label)
                         .child(mode_label)
+                        .children(readonly_label.map(|label| div().child(label)))
                         .children(error_label.map(|err| div().text_color(danger).child(err)))
                         .children(autosave_label.map(|label| div().child(label))),
                 );

@@ -365,6 +365,7 @@ impl<M: crate::input::overlay::OverlayMode> Render for SearchPanel<M> {
                                             .compact()
                                             .text()
                                             .icon(IconName::CaseSensitive)
+                                            .tooltip(t!("Input.Match Case").to_string())
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.session.case_insensitive =
                                                     !this.session.case_insensitive;

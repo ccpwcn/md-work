@@ -321,23 +321,29 @@ impl AppShell {
                 .find(|doc| doc.read(cx).path == snapshot.note_path)
                 .cloned()
         {
-            let text = snapshot.text.clone();
-            doc.update(cx, |doc, cx| doc.replace_all(text, window, cx));
-            let note_path = snapshot.note_path.clone();
-            disk::enqueue(move || {
-                let _ =
-                    mdwork_core::recovery::remove(&mdwork_core::paths::recovery_dir(), &note_path);
-            });
-            if let Some(dialog) = self.recovery.as_mut() {
-                dialog
-                    .entries
-                    .retain(|entry| entry.note_path != snapshot.note_path);
-                if dialog.entries.is_empty() {
-                    self.recovery = None;
+            if doc.read(cx).is_readonly() {
+                self.notify_warning(t!("recovery.readonly").to_string(), cx);
+            } else {
+                let text = snapshot.text.clone();
+                doc.update(cx, |doc, cx| doc.replace_all(text, window, cx));
+                let note_path = snapshot.note_path.clone();
+                disk::enqueue(move || {
+                    let _ = mdwork_core::recovery::remove(
+                        &mdwork_core::paths::recovery_dir(),
+                        &note_path,
+                    );
+                });
+                if let Some(dialog) = self.recovery.as_mut() {
+                    dialog
+                        .entries
+                        .retain(|entry| entry.note_path != snapshot.note_path);
+                    if dialog.entries.is_empty() {
+                        self.recovery = None;
+                    }
                 }
+                self.notify_success(t!("recovery.restored").to_string(), cx);
+                changed = true;
             }
-            self.notify_success(t!("recovery.restored").to_string(), cx);
-            changed = true;
         }
         // `opening` 为空说明本轮所有打开任务都已落地；此时再把官方说明
         // 文档设为活动标签，不会被后到达的欢迎笔记 / 命令行路径挤掉。
@@ -387,6 +393,11 @@ impl AppShell {
             OpenRequest::Official { kind, .. } => Some(*kind),
             _ => None,
         };
+        let (saved_preview, saved_readonly) = if official.is_some() {
+            (true, false)
+        } else {
+            self.saved_note_state(&request)
+        };
         let (origin, root, rel_path) = match request {
             OpenRequest::Notebook { notebook, rel_path } => (
                 DocOrigin::Notebook {
@@ -413,6 +424,14 @@ impl AppShell {
                 cx,
             )
         });
+        if official.is_none() {
+            doc.update(cx, |doc, cx| {
+                doc.preview_mode = saved_preview;
+                if saved_readonly {
+                    doc.set_readonly(true, cx);
+                }
+            });
+        }
         cx.observe(&doc, |_, _, cx| cx.notify()).detach();
         cx.subscribe(&doc, |this, doc, event: &DocEvent, cx| {
             this.handle_doc_event(doc.entity_id(), event.clone(), cx);
@@ -436,8 +455,9 @@ impl AppShell {
         let Some(doc) = self.docs.get(index).cloned() else {
             return;
         };
-        if doc.read(cx).official.is_some() {
-            self.warn_official_readonly(cx);
+        if doc.read(cx).is_readonly() {
+            let official = doc.read(cx).official.is_some();
+            self.warn_doc_readonly(official, cx);
             return;
         }
         let (text, encoding, bom, eol, file_name) = {
@@ -711,7 +731,7 @@ impl AppShell {
         };
         let doc = self.docs[index].clone();
         let official = doc.read(cx).official;
-        if doc.read(cx).dirty && !self.pending_close.contains(&id) {
+        if doc.read(cx).dirty && !doc.read(cx).is_readonly() && !self.pending_close.contains(&id) {
             self.pending_close.insert(id);
             self.closing_docs.insert(id, doc.clone());
             doc.update(cx, |doc, cx| doc.save_now(cx));
@@ -1123,13 +1143,39 @@ impl AppShell {
         .detach();
     }
 
+    pub(super) fn toggle_active_readonly(&mut self, cx: &mut Context<Self>) {
+        let Some(doc) = self.active_doc_entity().cloned() else {
+            return;
+        };
+        if doc.read(cx).official.is_some() {
+            self.warn_official_readonly(cx);
+            return;
+        }
+        if doc.read(cx).readonly {
+            let autosave = self.config.autosave;
+            doc.update(cx, |doc, cx| {
+                doc.set_readonly(false, cx);
+                doc.set_autosave(autosave, cx);
+            });
+        } else {
+            // 开启只读前先落盘未保存修改，避免刚写的正文因锁定而永远无法保存。
+            if doc.read(cx).dirty {
+                doc.update(cx, |doc, cx| doc.save_now(cx));
+            }
+            doc.update(cx, |doc, cx| doc.set_readonly(true, cx));
+        }
+        self.persist_session(cx);
+        cx.notify();
+    }
+
     pub(super) fn save_active(&mut self, cx: &mut Context<Self>) {
         let Some(index) = self.active_doc else {
             return;
         };
         if let Some(doc) = self.docs.get(index) {
-            if doc.read(cx).official.is_some() {
-                self.warn_official_readonly(cx);
+            if doc.read(cx).is_readonly() {
+                let official = doc.read(cx).official.is_some();
+                self.warn_doc_readonly(official, cx);
                 return;
             }
             doc.update(cx, |doc, cx| doc.save_now(cx));

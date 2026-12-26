@@ -521,6 +521,65 @@ mod tests {
         assert!(copied.contains("alpha"), "Ctrl+C copied {copied:?}");
     }
 
+    struct TitleBarAbovePreview;
+
+    impl Render for TitleBarAbovePreview {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let frame = new_frame_selection();
+            let handle = TextSelectionHandle::new("", cx);
+            div().size_full().child(TextSelectionLayer).v_flex().child(
+                gpui_kit::component::TitleBar::new().child(div().h(px(34.)).w(px(300.))),
+            ).child(
+                div()
+                    .id("preview-root")
+                    .relative()
+                    .w(px(300.))
+                    .h(px(60.))
+                    .child(SelectionOverlayElement::new(
+                        frame.clone(),
+                        selection_color(),
+                        handle,
+                    ))
+                    .child(div().w(px(300.)).h(px(20.)).child(run(
+                        "first",
+                        "alpha beta",
+                        0,
+                        frame,
+                    ))),
+            )
+        }
+    }
+
+    /// 回归用例：在预览态按住标题栏再把指针拖进正文，不应自动开始
+    /// 选区。标题栏的 mousedown 必须压制窗口级文本选区。
+    #[gpui::test]
+    fn pressing_title_bar_does_not_start_preview_selection(cx: &mut TestAppContext) {
+        cx.update(|cx| gpui_kit::init(cx));
+        let (_, cx) = cx.add_window_view(|_, _| TitleBarAbovePreview);
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+
+        cx.simulate_mouse_down(
+            point(px(150.), px(12.)),
+            MouseButton::Left,
+            Modifiers::default(),
+        );
+        cx.simulate_mouse_move(
+            point(px(150.), px(42.)),
+            Some(MouseButton::Left),
+            Modifiers::default(),
+        );
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+            let selected = TextSelection::selected_text(window, cx);
+            assert!(
+                selected.is_empty(),
+                "标题栏按下后拖进预览不应产生选区，得到 {selected:?}"
+            );
+        });
+    }
+
     /// 回归用例：整篇预览共用一个选区句柄时，前面的片段
     /// 仍然可以被选中并参与复制。
     #[gpui::test]

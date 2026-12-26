@@ -145,14 +145,32 @@ impl AppShell {
                     })),
             ))
             .child(div().flex_1())
-            .child(titlebar_guard(
-                title_icon(
-                    "title-new-note",
-                    IconName::SquarePen,
-                    t!("sidebar.new_note").to_string(),
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.new_note(window, cx))),
-            ))
+            .child(titlebar_guard({
+                let (icon, tooltip, disabled) = match self.active_doc_entity() {
+                    None => (
+                        IconName::Lock,
+                        t!("readonly.no_doc").to_string(),
+                        true,
+                    ),
+                    Some(doc) => {
+                        let doc = doc.read(cx);
+                        if doc.official.is_some() {
+                            (
+                                IconName::Lock,
+                                t!("official_docs.readonly").to_string(),
+                                true,
+                            )
+                        } else if doc.is_readonly() {
+                            (IconName::Lock, t!("readonly.disable").to_string(), false)
+                        } else {
+                            (IconName::LockOpen, t!("readonly.enable").to_string(), false)
+                        }
+                    }
+                };
+                title_icon("title-readonly-toggle", icon, tooltip)
+                    .disabled(disabled)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_active_readonly(cx)))
+            }))
             .child(titlebar_guard(
                 title_icon(
                     "title-export",
